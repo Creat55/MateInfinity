@@ -1,0 +1,9 @@
+PawnIO.Modules v0.2.11 (unmodified official signed binaries)
+License: LGPL-2.1-or-later (see COPYING in this directory)
+Upstream: https://github.com/namazso/PawnIO.Modules
+Source tag: https://github.com/namazso/PawnIO.Modules/archive/refs/tags/0.2.11.tar.gz
+
+Included modules (loaded dynamically at runtime by sysinfo_plugin):
+- IntelMSR.bin     (SHA-256: d6ed85d65ab17a22f813ef98207d6d537155ee2ded5976a21cb48413c9b92e5f)
+- AMDFamily17.bin  (SHA-256: dae74615761b78bdf064dfb3e136252ddcc6fc727d88f14738d0e5800d427a91)
+- AMDFamily10.bin  (SHA-256: 6443080b2968474ffbc38aa4356cc56f9664349fa4b917afdb33027d6bb50525)

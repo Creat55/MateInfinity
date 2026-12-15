@@ -1,7 +1,7 @@
 {
   "plugin": {
     "name": "System Info",
-    "description": "CPU/RAM/Temp/Network"
+    "description": "CPU/Temp/Clock/Power/RAM/Network/Disk"
   },
   "metric": {
     "cpu_usage": {
@@ -10,7 +10,7 @@
     },
     "cpu_temp": {
       "name": "CPU Temp",
-      "description": "CPU package temp (°C)"
+      "description": "CPU package temp (°C, requires PawnIO + admin)"
     },
     "mem_used": {
       "name": "Mem Used",
@@ -31,6 +31,26 @@
     "net_upload": {
       "name": "Upload",
       "description": "Network upload speed (auto-scaled)"
+    },
+    "cpu_freq": {
+      "name": "CPU Clock",
+      "description": "CPU effective clock (GHz, driverless)"
+    },
+    "cpu_power": {
+      "name": "CPU Power",
+      "description": "CPU package power (W, PawnIO RAPL / Windows EMI)"
+    },
+    "disk_read": {
+      "name": "Disk Read",
+      "description": "Physical disk read throughput (auto-scaled)"
+    },
+    "disk_write": {
+      "name": "Disk Write",
+      "description": "Physical disk write throughput (auto-scaled)"
+    },
+    "disk_temp": {
+      "name": "Disk Temp",
+      "description": "Max physical disk temp (°C, standard NVMe/AHCI only)"
     }
   },
   "label": {
@@ -38,12 +58,17 @@
     "memory": "Mem:",
     "total_memory": "Total:",
     "download": "DL↓",
-    "upload": "UL↑"
+    "upload": "UL↑",
+    "disk_read": "RD:",
+    "disk_write": "WR:",
+    "disk": "SSD:"
   },
   "unit": {
     "percent": "%",
     "celsius": "℃",
     "gb": "GB",
+    "ghz": "GHz",
+    "watt": "W",
     "kb_s": "KB/s",
     "mb_s": "MB/s",
     "gb_s": "GB/s",

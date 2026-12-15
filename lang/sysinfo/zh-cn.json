@@ -1,7 +1,7 @@
 {
   "plugin": {
     "name": "系统信息",
-    "description": "CPU/内存/温度/网络采集"
+    "description": "CPU/温度/频率/功耗/内存/网络/磁盘采集"
   },
   "metric": {
     "cpu_usage": {
@@ -10,7 +10,7 @@
     },
     "cpu_temp": {
       "name": "CPU温度",
-      "description": "CPU 封装温度（°C）"
+      "description": "CPU 封装温度（℃，需 PawnIO 驱动与管理员权限）"
     },
     "mem_used": {
       "name": "已用内存",
@@ -31,6 +31,26 @@
     "net_upload": {
       "name": "上传速率",
       "description": "网络上传速率（自适应）"
+    },
+    "cpu_freq": {
+      "name": "CPU频率",
+      "description": "CPU 实时频率（GHz，免驱动）"
+    },
+    "cpu_power": {
+      "name": "CPU功耗",
+      "description": "CPU 封装功耗（W，PawnIO RAPL / Windows EMI）"
+    },
+    "disk_read": {
+      "name": "磁盘读取",
+      "description": "物理磁盘总读取速率（自适应）"
+    },
+    "disk_write": {
+      "name": "磁盘写入",
+      "description": "物理磁盘总写入速率（自适应）"
+    },
+    "disk_temp": {
+      "name": "磁盘温度",
+      "description": "物理磁盘最高温度（℃，仅标准 NVMe/AHCI 控制器）"
     }
   },
   "label": {
@@ -38,12 +58,17 @@
     "memory": "内存：",
     "total_memory": "总内存：",
     "download": "下载↓",
-    "upload": "上传↑"
+    "upload": "上传↑",
+    "disk_read": "读：",
+    "disk_write": "写：",
+    "disk": "盘："
   },
   "unit": {
     "percent": "%",
     "celsius": "℃",
     "gb": "GB",
+    "ghz": "GHz",
+    "watt": "W",
     "kb_s": "KB/s",
     "mb_s": "MB/s",
     "gb_s": "GB/s",
