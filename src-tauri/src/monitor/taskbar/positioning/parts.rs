@@ -23,8 +23,9 @@ use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitiali
 use windows::Win32::System::Registry::*;
 use windows::Win32::System::Threading::{CreateEventW, SetEvent, WaitForMultipleObjects};
 use windows::Win32::UI::Accessibility::{
-    CUIAutomation8, IUIAutomation2, IUIAutomationElement, TreeScope_Descendants,
-    UIA_AutomationIdPropertyId,
+    CUIAutomation8, IUIAutomation2, IUIAutomationCacheRequest, IUIAutomationCondition,
+    IUIAutomationElement, IUIAutomationTreeWalker, TreeScope, TreeScope_Children,
+    TreeScope_Descendants, UIA_AutomationIdPropertyId, UIA_ClassNamePropertyId,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -180,11 +181,82 @@ impl Drop for PartsWatcher {
     }
 }
 
+/// 预构建的 UIA 原始视图查询上下文（仅初始化一次）。
+///
+/// 关键：Win11 的 `TaskbarFrameRepeater` 不属于 UIA 默认的 ControlView，
+/// 必须使用 `RawViewCondition` 配合 `FindFirstBuildCache` 才能命中。
+struct UiaQuery {
+    uia: IUIAutomation2,
+    raw_cache: IUIAutomationCacheRequest,
+    raw_walker: IUIAutomationTreeWalker,
+    cond_repeater: IUIAutomationCondition,
+    cond_frame: IUIAutomationCondition,
+    cond_start: IUIAutomationCondition,
+    cond_search: IUIAutomationCondition,
+    cond_widgets: IUIAutomationCondition,
+    cond_input_site: IUIAutomationCondition,
+    cond_tray: IUIAutomationCondition,
+}
+
+impl UiaQuery {
+    unsafe fn new() -> Option<Self> {
+        let uia: IUIAutomation2 = CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER).ok()?;
+        let _ = uia.SetConnectionTimeout(UIA_TIMEOUT_MS);
+        let _ = uia.SetTransactionTimeout(UIA_TIMEOUT_MS);
+
+        let raw_cache = uia.CreateCacheRequest().ok()?;
+        raw_cache.SetTreeFilter(&uia.RawViewCondition().ok()?).ok()?;
+        let raw_walker = uia.RawViewWalker().ok()?;
+
+        let by_id = |id: &str| {
+            let var = VARIANT::from(BSTR::from(id));
+            uia.CreatePropertyCondition(UIA_AutomationIdPropertyId, &var)
+        };
+        let cond_repeater = by_id("TaskbarFrameRepeater").ok()?;
+        let cond_frame = by_id("TaskbarFrame").ok()?;
+        let cond_start = by_id("StartButton").ok()?;
+        let cond_search = by_id("SearchButton").ok()?;
+        let cond_widgets = by_id("WidgetsButton").ok()?;
+        let cond_input_site = uia
+            .CreatePropertyCondition(
+                UIA_ClassNamePropertyId,
+                &VARIANT::from(BSTR::from("Windows.UI.Input.InputSite.WindowClass")),
+            )
+            .ok()?;
+        let cond_tray = uia
+            .CreateOrCondition(&by_id("SystemTrayIcon").ok()?, &by_id("NotifyItemIcon").ok()?)
+            .ok()?;
+
+        Some(Self {
+            uia,
+            raw_cache,
+            raw_walker,
+            cond_repeater,
+            cond_frame,
+            cond_start,
+            cond_search,
+            cond_widgets,
+            cond_input_site,
+            cond_tray,
+        })
+    }
+
+    unsafe fn find_first(
+        &self,
+        within: &IUIAutomationElement,
+        scope: TreeScope,
+        cond: &IUIAutomationCondition,
+    ) -> Option<IUIAutomationElement> {
+        within.FindFirstBuildCache(scope, cond, &self.raw_cache).ok()
+    }
+}
+
 /// 缓存的 UIA 元素句柄，避免每秒重复遍历整棵 UIA 树。
 #[derive(Default)]
 struct CachedElements {
     host: isize,
     bridge: isize,
+    input_site: Option<IUIAutomationElement>,
     repeater: Option<IUIAutomationElement>,
     frame: Option<IUIAutomationElement>,
     start: Option<IUIAutomationElement>,
@@ -197,6 +269,7 @@ impl CachedElements {
     fn clear(&mut self) {
         self.host = 0;
         self.bridge = 0;
+        self.input_site = None;
         self.repeater = None;
         self.frame = None;
         self.start = None;
@@ -217,11 +290,7 @@ fn worker_main(
         let hr = CoInitializeEx(None, COINIT_MULTITHREADED);
         let com_inited = hr.is_ok();
 
-        let uia: Option<IUIAutomation2> = CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER).ok();
-        if let Some(ref u) = uia {
-            let _ = u.SetConnectionTimeout(UIA_TIMEOUT_MS);
-            let _ = u.SetTransactionTimeout(UIA_TIMEOUT_MS);
-        }
+        let uia = UiaQuery::new();
 
         // 打开注册表键并注册异步变更事件（监听 TaskbarAl / TaskbarDa 变化）
         let mut reg_key = HKEY::default();
@@ -339,7 +408,7 @@ unsafe fn has_classic_tasklist(taskbar_hwnd: HWND) -> bool {
 
 /// 探测 Win11 DesktopWindowContentBridge 内的 UIA 控件边界。
 unsafe fn probe_win11_uia(
-    uia: &IUIAutomation2,
+    query: &UiaQuery,
     taskbar_hwnd: HWND,
     cache: &mut CachedElements,
     force_research: bool,
@@ -359,7 +428,7 @@ unsafe fn probe_win11_uia(
         || (cache.start.is_none() && cache.search.is_none());
 
     if need_search {
-        refresh_elements(uia, taskbar_hwnd, root_hwnd, cache);
+        refresh_elements(query, taskbar_hwnd, root_hwnd, cache);
     }
 
     let mut read_failed = false;
@@ -373,23 +442,24 @@ unsafe fn probe_win11_uia(
 
     // 任意已缓存句柄失效（Explorer 重建了 XAML 元素）：当轮立即重搜一次
     if read_failed && !need_search {
-        refresh_elements(uia, taskbar_hwnd, root_hwnd, cache);
+        refresh_elements(query, taskbar_hwnd, root_hwnd, cache);
         let mut ignored = false;
-        return build_parts(
-            read_element_rect(&cache.repeater, &mut ignored),
-            read_element_rect(&cache.frame, &mut ignored),
-            read_element_rect(&cache.start, &mut ignored),
-            read_element_rect(&cache.search, &mut ignored),
-            read_element_rect(&cache.widgets, &mut ignored),
-            read_element_rect(&cache.tray, &mut ignored),
-        );
+        let rep = read_element_rect(&cache.repeater, &mut ignored);
+        let frm = read_element_rect(&cache.frame, &mut ignored);
+        let st = read_element_rect(&cache.start, &mut ignored);
+        let srch = read_element_rect(&cache.search, &mut ignored);
+        let wdg = read_element_rect(&cache.widgets, &mut ignored);
+        let tr = read_element_rect(&cache.tray, &mut ignored);
+        let buttons = refine_repeater_without_widgets(query, cache.repeater.as_ref(), rep, st, wdg);
+        return build_parts(buttons, frm, st, srch, wdg, tr);
     }
 
-    build_parts(repeater_rc, frame_rc, start_rc, search_rc, widgets_rc, tray_rc)
+    let buttons = refine_repeater_without_widgets(query, cache.repeater.as_ref(), repeater_rc, start_rc, widgets_rc);
+    build_parts(buttons, frame_rc, start_rc, search_rc, widgets_rc, tray_rc)
 }
 
 unsafe fn refresh_elements(
-    uia: &IUIAutomation2,
+    query: &UiaQuery,
     taskbar_hwnd: HWND,
     root_hwnd: HWND,
     cache: &mut CachedElements,
@@ -398,27 +468,93 @@ unsafe fn refresh_elements(
     cache.host = taskbar_hwnd.0;
     cache.bridge = root_hwnd.0;
 
-    let Ok(root) = uia.ElementFromHandle(root_hwnd) else {
+    let Ok(root) = query.uia.ElementFromHandle(root_hwnd) else {
         return;
     };
 
-    cache.repeater = find_by_automation_id(uia, &root, "TaskbarFrameRepeater");
-    cache.frame = find_by_automation_id(uia, &root, "TaskbarFrame");
-    cache.start = find_by_automation_id(uia, &root, "StartButton");
-    cache.search = find_by_automation_id(uia, &root, "SearchButton");
-    cache.widgets = find_by_automation_id(uia, &root, "WidgetsButton");
-    cache.tray = find_by_automation_id(uia, &root, "SystemTrayIcon")
-        .or_else(|| find_by_automation_id(uia, &root, "NotifyItemIcon"));
+    cache.input_site = query.find_first(&root, TreeScope_Children, &query.cond_input_site);
+    cache.tray = cache
+        .input_site
+        .as_ref()
+        .and_then(|site| query.find_first(site, TreeScope_Children, &query.cond_tray))
+        .or_else(|| query.find_first(&root, TreeScope_Descendants, &query.cond_tray));
+
+    cache.repeater = query.find_first(&root, TreeScope_Descendants, &query.cond_repeater);
+    cache.frame = query.find_first(&root, TreeScope_Descendants, &query.cond_frame);
+
+    let within_repeater = |cond: &IUIAutomationCondition| {
+        cache
+            .repeater
+            .as_ref()
+            .and_then(|rep| query.find_first(rep, TreeScope_Children, cond))
+    };
+
+    cache.start = within_repeater(&query.cond_start)
+        .or_else(|| query.find_first(&root, TreeScope_Descendants, &query.cond_start));
+    cache.search = within_repeater(&query.cond_search)
+        .or_else(|| query.find_first(&root, TreeScope_Descendants, &query.cond_search));
+    cache.widgets = within_repeater(&query.cond_widgets)
+        .or_else(|| query.find_first(&root, TreeScope_Descendants, &query.cond_widgets));
 }
 
-unsafe fn find_by_automation_id(
-    uia: &IUIAutomation2,
-    root: &IUIAutomationElement,
-    id: &str,
-) -> Option<IUIAutomationElement> {
-    let var = VARIANT::from(BSTR::from(id));
-    let cond = uia.CreatePropertyCondition(UIA_AutomationIdPropertyId, &var).ok()?;
-    root.FindFirst(TreeScope_Descendants, &cond).ok()
+/// 当 WidgetsButton 位于 TaskbarFrameRepeater 内部时（如 Win11 居中任务栏且开启小组件），
+/// TaskbarFrameRepeater 的外接矩形会跨越到最左端小组件按钮，从而吞掉左侧空白区。
+/// 通过 RawViewWalker 剔除 WidgetsButton，还原真实应用按钮簇的精确区间。
+unsafe fn refine_repeater_without_widgets(
+    query: &UiaQuery,
+    repeater_el: Option<&IUIAutomationElement>,
+    repeater_rc: Option<RECT>,
+    start_rc: Option<RECT>,
+    widgets_rc: Option<RECT>,
+) -> Option<RECT> {
+    let (Some(rep_el), Some(rep_rc)) = (repeater_el, repeater_rc) else {
+        return repeater_rc;
+    };
+    let Some(wdg_rc) = widgets_rc else {
+        return Some(rep_rc);
+    };
+    // Widgets 不在 repeater 内部，无需裁剪
+    if wdg_rc.right <= rep_rc.left || wdg_rc.left >= rep_rc.right {
+        return Some(rep_rc);
+    }
+
+    let rect_eq = |a: RECT, b: RECT| {
+        a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom
+    };
+
+    // 最右端非 Widgets 子元素
+    let mut last_el = query.raw_walker.GetLastChildElement(rep_el).ok();
+    let mut last_rc = read_valid_rect(last_el.as_ref());
+    if last_rc.is_some_and(|rc| rect_eq(rc, wdg_rc)) {
+        last_el = last_el.and_then(|el| query.raw_walker.GetPreviousSiblingElement(&el).ok());
+        last_rc = read_valid_rect(last_el.as_ref());
+    }
+
+    // 最左端非 Widgets 子元素（优先 StartButton，否则向后跳过 Widgets）
+    let first_rc = start_rc.or_else(|| {
+        let mut first_el = query.raw_walker.GetFirstChildElement(rep_el).ok();
+        let mut rc = read_valid_rect(first_el.as_ref());
+        if rc.is_some_and(|r| rect_eq(r, wdg_rc)) {
+            first_el = first_el.and_then(|el| query.raw_walker.GetNextSiblingElement(&el).ok());
+            rc = read_valid_rect(first_el.as_ref());
+        }
+        rc
+    });
+
+    match (first_rc, last_rc) {
+        (Some(a), Some(b)) => Some(RECT {
+            left: a.left.min(b.left),
+            top: a.top.min(b.top),
+            right: a.right.max(b.right),
+            bottom: a.bottom.max(b.bottom),
+        }),
+        _ => Some(rep_rc),
+    }
+}
+
+unsafe fn read_valid_rect(el: Option<&IUIAutomationElement>) -> Option<RECT> {
+    let rc = el?.CurrentBoundingRectangle().ok()?;
+    (rc.right > rc.left && rc.bottom > rc.top).then_some(rc)
 }
 
 unsafe fn read_element_rect(

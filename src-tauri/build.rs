@@ -20,6 +20,36 @@ use std::{
 
 const MANIFEST_FILE: &str = "plugins.json";
 
+/// Windows 应用程序清单：
+/// - 保留 Tauri 默认的 Microsoft.Windows.Common-Controls v6 依赖（供系统对话框/原生控件使用）；
+/// - 声明支持 Windows 8 / 8.1 / 10 / 11（`<compatibility><supportedOS>`）：
+///   Win32 规定 `WS_CHILD` 窗口启用 `WS_EX_LAYERED` 需要应用清单声明兼容 Windows 8 及以上，
+///   否则 `CreateWindowExW(WS_EX_LAYERED, ..., WS_CHILD, ...)` 会按 Win7 兼容模式返回
+///   `ERROR_INVALID_PARAMETER (87)`，导致任务栏子窗口 BarWindow 无法创建。
+const WINDOWS_APP_MANIFEST: &str = r#"<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <dependency>
+    <dependentAssembly>
+      <assemblyIdentity
+        type="win32"
+        name="Microsoft.Windows.Common-Controls"
+        version="6.0.0.0"
+        processorArchitecture="*"
+        publicKeyToken="6595b64144ccf1df"
+        language="*"
+      />
+    </dependentAssembly>
+  </dependency>
+  <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
+    <application>
+      <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/>
+      <supportedOS Id="{1f676c76-80e1-4239-95bb-83d0f6d0da78}"/>
+      <supportedOS Id="{4a2f28e3-53b9-4441-ba9c-d69d4a4a6e38}"/>
+      <supportedOS Id="{35138b9a-5d96-4fbd-8e2d-a2440225f93a}"/>
+    </application>
+  </compatibility>
+</assembly>
+"#;
+
 fn main() {
     // lang 目录变化时重新运行 build.rs（否则增量编译不会重新复制 lang）
     println!("cargo:rerun-if-changed=../lang");
@@ -32,8 +62,10 @@ fn main() {
     fallback_copy_plugins(&out);
     sync_lang(&manifest_dir, &out);
 
-    // 最后调用 tauri_build（会验证 tauri.conf.json 的 resources glob）
-    tauri_build::build();
+    // 最后调用 tauri_build（嵌入包含 Win8+/Win10/11 supportedOS 的应用程序清单，并验证 resources glob）
+    let windows = tauri_build::WindowsAttributes::new().app_manifest(WINDOWS_APP_MANIFEST);
+    let attrs = tauri_build::Attributes::new().windows_attributes(windows);
+    tauri_build::try_build(attrs).expect("运行 tauri_build 失败");
 }
 
 /// 插件 DLL 的「兜底复制」：只在 resources/ 一个清单 DLL 都没有时执行。

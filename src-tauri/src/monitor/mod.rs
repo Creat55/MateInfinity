@@ -200,7 +200,8 @@ unsafe fn ensure_attached(state: &mut AppState, taskbar_hwnd: HWND) -> Option<HW
         None,
     );
     if bar.0 == 0 {
-        eprintln!("[monitor] 创建任务栏子窗口 BarWindow 失败");
+        let err = GetLastError();
+        eprintln!("[monitor] 创建任务栏子窗口 BarWindow 失败: win32_err={}", err.0);
         return None;
     }
 
@@ -468,7 +469,8 @@ unsafe fn plan_and_render(
     }
 
     // 2. 先完成 D2D 绘制，再通过 UpdateLayeredWindow 原子提交新像素（及新位置/尺寸）
-    if state.renderer.render(cells, &layout, reason).is_err() {
+    if let Err(e) = state.renderer.render(cells, &layout, reason) {
+        eprintln!("[monitor] 渲染 BarWindow 失败: {e}");
         return;
     }
 
