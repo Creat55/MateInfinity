@@ -14,8 +14,8 @@ use gpui::{div, prelude::*, px, Context, FontWeight, IntoElement, SharedString};
 use indexmap::IndexMap;
 
 use crate::config::MetricEnabledState;
+use crate::ipc::SettingsClient;
 use crate::monitor::plugin_manager::plugin_handle::SafePluginInfo;
-use crate::state::AppContext;
 use crate::t;
 
 use super::theme::Palette;
@@ -30,7 +30,7 @@ pub struct MetricsPage {
 }
 
 impl MetricsPage {
-    pub fn load(ctx: &Arc<AppContext>) -> Self {
+    pub fn load(ctx: &Arc<SettingsClient>) -> Self {
         let plugins = ctx.get_plugins_localized();
         let saved_metrics = ctx.get_metrics();
         let draft_metrics = saved_metrics.clone();
@@ -44,7 +44,7 @@ impl MetricsPage {
     }
 
     /// 语言切换或错误变化时重新拉取本地化插件描述与错误列表（保留用户未保存的草稿）。
-    pub fn refresh_localized(&mut self, ctx: &Arc<AppContext>) {
+    pub fn refresh_localized(&mut self, ctx: &Arc<SettingsClient>) {
         self.plugins = ctx.get_plugins_localized();
         self.load_errors = ctx.get_plugin_load_errors();
     }
@@ -152,10 +152,9 @@ impl MetricsPage {
         self.draft_metrics = self.saved_metrics.clone();
     }
 
-    pub fn save(&mut self, ctx: &Arc<AppContext>) -> Result<(), String> {
+    pub fn save(&mut self, ctx: &Arc<SettingsClient>) -> Result<(), String> {
         self.normalize_order();
-        ctx.save_metrics(self.draft_metrics.clone())
-            .map_err(|e| e.localized_message())?;
+        ctx.save_metrics(self.draft_metrics.clone())?;
         self.saved_metrics = self.draft_metrics.clone();
         Ok(())
     }

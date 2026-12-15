@@ -43,6 +43,15 @@
     "licenses_permissive_section": "其他依赖",
     "language_title": "界面语言",
     "language_desc": "切换界面显示语言（首次启动默认使用系统语言）",
+    "sensor_service_title": "硬件传感器服务 (PawnIO)",
+    "sensor_service_desc": "安装只读系统服务后，无需管理员权限即可读取 CPU 温度与功耗（仅首次安装需一次 UAC 授权）",
+    "sensor_status_running": "运行中（免 UAC）",
+    "sensor_status_stopped": "已停止",
+    "sensor_status_not_installed": "未安装",
+    "sensor_status_driver_missing": "未检测到 PawnIO 驱动",
+    "sensor_btn_install": "一键启用",
+    "sensor_btn_start": "启动服务",
+    "sensor_btn_uninstall": "卸载服务",
     "footer": "使用 GPUI · Rust 构建"
   },
   "display": {
@@ -143,7 +152,9 @@
     "plugins_save_failed": "保存失败 {0} 项",
     "plugins_partial": "保存 {0} 项，失败 {1} 项",
     "align_load_failed": "加载对齐配置失败：{0}",
-    "language_changed": "语言已切换"
+    "language_changed": "语言已切换",
+    "sensor_service_installed": "硬件传感器服务已启用，无需管理员权限即可读取 CPU 温度与功耗",
+    "sensor_service_uninstalled": "硬件传感器服务已卸载"
   },
   "dialog": {
     "plugin_error_title": "插件加载失败（{0} 项）",

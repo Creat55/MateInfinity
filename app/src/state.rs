@@ -1,14 +1,13 @@
 // =====================================================================
 //  app/src/state.rs
 //  ---------------------------------------------------------------------
-//  纯 Rust 应用共享上下文（AppContext）与全部业务操作入口。
-//  取代原有的 Tauri State + IPC Commands，供 GPUI 界面、任务栏监控线程、
-//  系统托盘与单实例监听器直接共享调用，零序列化开销。
+//  常驻监控进程的纯 Rust 应用共享上下文（AppContext）。
+//  管理配置内存状态、插件生命周期、任务栏重绘触发，以及按需拉起/唤醒/关闭
+//  独立的 GPUI 设置子进程（关闭后彻底释放 GPU/VRAM 与 GPUI 堆内存）。
 // =====================================================================
 
 use std::collections::HashMap;
-use std::sync::atomic::Ordering;
-use std::sync::mpsc::Sender;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -18,25 +17,13 @@ use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
 
 use crate::config::{
-    app_config_dir, save_settings_to_disk, DisplayState, MetricEnabledState, PersistenceState,
-    PluginConfigs,
+    save_settings_to_disk, DisplayState, MetricEnabledState, PersistenceState, PluginConfigs,
 };
 use crate::error::AppError;
 use crate::monitor::plugin_manager::plugin_handle::SafePluginInfo;
 use crate::monitor::plugin_manager::PluginManager;
 use crate::monitor::taskbar::engine::Align;
 use crate::monitor::wm::{WM_DISPLAY_CHANGED, WM_TRAY_REFRESH};
-
-/// 后台线程（托盘 / 任务栏右键菜单 / 单实例监听 / 插件管理器）发给 GPUI 主线程的命令。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum UiCommand {
-    /// 打开或置前 GPUI 设置窗口。
-    ShowSettings,
-    /// 插件加载/运行错误队列更新，通知已打开窗口展示或刷新。
-    PluginErrorsUpdated,
-    /// 退出整个应用程序。
-    Quit,
-}
 
 /// 关于页展示的应用元信息。
 #[derive(Debug, Clone)]
@@ -47,14 +34,14 @@ pub struct AppInfo {
     pub authors: String,
 }
 
-/// 进程级共享上下文。
+/// 常驻监控进程的共享上下文（零 GPUI 依赖）。
 pub struct AppContext {
     pub display: Mutex<DisplayState>,
     pub metric: Mutex<MetricEnabledState>,
     pub plugin_configs: Mutex<PluginConfigs>,
     pub theme: Mutex<String>,
     pub plugin_manager: OnceLock<Arc<PluginManager>>,
-    ui_tx: Mutex<Option<Sender<UiCommand>>>,
+    pub ipc_stop: Arc<AtomicBool>,
 }
 
 impl AppContext {
@@ -65,38 +52,26 @@ impl AppContext {
             plugin_configs: Mutex::new(initial.plugin_configs),
             theme: Mutex::new(initial.theme),
             plugin_manager: OnceLock::new(),
-            ui_tx: Mutex::new(None),
+            ipc_stop: Arc::new(AtomicBool::new(false)),
         })
     }
 
-    /// 绑定 GPUI 主线程的唤醒通道。
-    pub fn bind_ui_channel(&self, tx: Sender<UiCommand>) {
-        if let Ok(mut guard) = self.ui_tx.lock() {
-            *guard = Some(tx);
-        }
-    }
-
-    /// 发送命令到 GPUI 主线程。
-    pub fn send_ui_command(&self, cmd: UiCommand) {
-        if let Ok(guard) = self.ui_tx.lock() {
-            if let Some(tx) = guard.as_ref() {
-                let _ = tx.send(cmd);
-            }
-        }
-    }
-
-    /// 打开或激活设置窗口（供托盘、任务栏右键、单实例二次启动调用）。
+    /// 打开或置前独立的 GPUI 设置子进程（按需创建，关闭即彻底释放全部 GPUI 资源）。
     pub fn request_show_settings(&self) {
-        self.send_ui_command(UiCommand::ShowSettings);
+        crate::ipc::open_or_focus_settings_subprocess();
     }
 
-    /// 通知 GPUI 主线程刷新插件错误弹窗。
+    /// 通知已打开的设置子进程刷新插件错误弹窗。
     pub fn notify_plugin_errors(&self) {
-        self.send_ui_command(UiCommand::PluginErrorsUpdated);
+        crate::ipc::notify_settings_errors();
     }
 
-    /// 统一优雅退出：卸载插件 → 关闭 ControlWindow（拆除托盘与 BarWindow）→ 通知 GPUI 退出。
+    /// 统一优雅退出：关闭设置子进程 → 停止 IPC → 卸载插件 → 关闭 ControlWindow（退出主循环）。
     pub fn request_quit(&self) {
+        crate::ipc::close_settings_subprocess();
+        self.ipc_stop.store(true, Ordering::SeqCst);
+        crate::ipc::wake_ipc_server();
+
         if let Some(pm) = self.plugin_manager.get() {
             pm.shutdown_all(Duration::from_millis(1500));
         }
@@ -106,26 +81,9 @@ impl AppContext {
                 let _ = PostMessageW(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0));
             }
         }
-        self.send_ui_command(UiCommand::Quit);
     }
 
-    // ==================== 业务操作 ====================
-
-    /// 获取应用基本信息（从 Cargo 元数据读取，无需外部配置文件）。
-    pub fn app_info(&self) -> AppInfo {
-        let authors = env!("CARGO_PKG_AUTHORS")
-            .split(':')
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .collect::<Vec<_>>()
-            .join(", ");
-        AppInfo {
-            name: "Mate∞".to_string(),
-            version: env!("CARGO_PKG_VERSION").to_string(),
-            description: crate::t!("about.description"),
-            authors,
-        }
-    }
+    // ==================== 业务操作（供 IPC 服务端与监控核心调用） ====================
 
     /// 返回按当前语言本地化后的所有插件元信息（含当前 metric 启用状态）。
     pub fn get_plugins_localized(&self) -> Vec<SafePluginInfo> {
@@ -185,16 +143,14 @@ impl AppContext {
             let mut guard = self.display.lock().unwrap();
             *guard = state.clone();
         }
-        crate::monitor::taskbar::set_params(crate::monitor::taskbar::TaskbarParams {
-            window_height_offset: state.window_height_offset,
-            window_x_offset: state.window_x_offset,
-            window_y_offset: state.window_y_offset,
-            tray_gap: 0,
-            cell_width: state.cell_width as i32,
-            cell_gap_x: state.cell_gap_x as i32,
-            position_mode: crate::monitor::taskbar::PositionMode::from_str(&state.position_mode),
-            target_monitor: state.target_monitor.clone(),
-        });
+        let mut params = crate::monitor::taskbar::current_params();
+        params.window_height_offset = state.window_height_offset;
+        params.window_x_offset = state.window_x_offset;
+        params.window_y_offset = state.window_y_offset;
+        params.cell_width = state.cell_width as i32;
+        params.cell_gap_x = state.cell_gap_x as i32;
+        params.position_mode = crate::monitor::taskbar::PositionMode::from_str(&state.position_mode);
+        crate::monitor::taskbar::set_params(params);
         let hwnd = HWND(crate::monitor::MONITOR_HWND.load(Ordering::Relaxed));
         if hwnd.0 != 0 {
             unsafe {
@@ -280,10 +236,8 @@ impl AppContext {
         crate::i18n::I18nManager::instance().set_locale(locale);
         save_settings_to_disk(self)?;
 
-        // 刷新任务栏内容（插件标签等随新语言实时更新）
         crate::monitor::taskbar::engine::scheduler::invalidate_layout();
 
-        // 通知 ControlWindow 刷新系统托盘 Tooltip
         let hwnd = HWND(crate::monitor::MONITOR_HWND.load(Ordering::Relaxed));
         if hwnd.0 != 0 {
             unsafe {
@@ -305,18 +259,9 @@ impl AppContext {
         }
         save_settings_to_disk(self)
     }
-
-    /// 用系统资源管理器打开配置目录。
-    pub fn open_config_dir(&self) -> Result<(), AppError> {
-        let dir = app_config_dir()?;
-        crate::dialogs::open_in_explorer(&dir)
-    }
 }
 
 /// 将 `SafePluginInfo` 中的 i18n key 翻译为当前语言的显示文本。
-///
-/// 约定：SELECT 配置项的 `options` 保持原始机器标识不变，译文写入平行的 `option_labels`，
-/// 保证用户保存下来的值跨语言切换仍然稳定有效。
 pub fn localize_plugin_info(pid: &str, info: &mut SafePluginInfo) {
     info.name = crate::i18n::translate_with_pipe(pid, &info.name);
     info.description = crate::i18n::translate_with_pipe(pid, &info.description);

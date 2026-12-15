@@ -22,8 +22,8 @@ use gpui::{
 };
 use gpui_ce_elements::editable_text::{EditableTextState, StringStorage, TextChanged};
 
+use crate::ipc::SettingsClient;
 use crate::monitor::plugin_manager::plugin_handle::{SafeConfigItem, SafePluginInfo};
-use crate::state::AppContext;
 use crate::t;
 
 use super::theme::Palette;
@@ -48,7 +48,7 @@ pub struct PluginsPage {
 }
 
 impl PluginsPage {
-    pub fn load(ctx: &Arc<AppContext>, cx: &mut Context<SettingsApp>) -> Self {
+    pub fn load(ctx: &Arc<SettingsClient>, cx: &mut Context<SettingsApp>) -> Self {
         let plugins: Vec<SafePluginInfo> = ctx
             .get_plugins_localized()
             .into_iter()
@@ -105,7 +105,7 @@ impl PluginsPage {
         }
     }
 
-    pub fn refresh_localized(&mut self, ctx: &Arc<AppContext>, cx: &mut Context<SettingsApp>) {
+    pub fn refresh_localized(&mut self, ctx: &Arc<SettingsClient>, cx: &mut Context<SettingsApp>) {
         self.plugins = ctx
             .get_plugins_localized()
             .into_iter()
@@ -188,7 +188,7 @@ impl PluginsPage {
     }
 
     /// 批量保存所有脏项，返回 `(成功数, 失败数)`。
-    pub fn save_all(&mut self, ctx: &Arc<AppContext>) -> (usize, usize) {
+    pub fn save_all(&mut self, ctx: &Arc<SettingsClient>) -> (usize, usize) {
         let mut align_tasks: Vec<(String, String)> = Vec::new();
         let mut cfg_tasks: Vec<(String, String, String)> = Vec::new();
 

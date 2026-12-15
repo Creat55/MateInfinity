@@ -29,7 +29,7 @@ use std::ffi::{c_char, CStr};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use libloading::{Library, Symbol};
 
@@ -1261,7 +1261,7 @@ fn load_v3(library: Library, plugin_name: &str) -> Result<Option<PluginHandleV3>
 //  公共数据结构
 // =====================================================================
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SafePluginInfo {
     pub id: String,
     pub name: String,
@@ -1278,7 +1278,7 @@ pub struct SafePluginInfo {
     pub display_mode: u8,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SafeMetricInfo {
     pub id: String,
     pub name: String,
@@ -1287,7 +1287,7 @@ pub struct SafeMetricInfo {
 }
 
 /// v2 插件配置项定义（前端直接消费此结构，不再额外造 View 层）
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SafeConfigItem {
     pub key: String,
     pub label: String,

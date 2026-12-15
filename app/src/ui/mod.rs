@@ -1,14 +1,13 @@
 // =====================================================================
 //  app/src/ui/mod.rs
 //  ---------------------------------------------------------------------
-//  基于最新社区版 GPUI（GPUI-CE 0.3.0）的纯 Rust 设置界面：
-//    - QuitMode::Explicit：启动时不创建设置窗口（零 GPU/显存常驻），
-//      关闭设置窗口后继续在任务栏与系统托盘静默运行；
-//    - 后台零轮询唤醒通道（mpsc + background_spawn）：托盘左键、任务栏右键、
-//      重复启动单实例均即时打开或置前唯一设置窗口；
-//    - 4 个完整页面（指标开关 / 插件配置 / 窗口调整 / 关于），
-//      全部文案直接走唯一 Rust I18nManager（t!()），切换语言当帧生效；
-//    - 浅色 / 深色主题一键无闪烁切换，支持插件加载错误弹窗与 Toast 提示。
+//  按需启动、关闭即彻底释放资源的 GPUI-CE 0.3.0 设置窗口子进程（`--settings`）：
+//    - 平时仅常驻超轻量 Win32/D2D 任务栏监控进程，完全不加载 GPUI / D3D11 / 字体图集；
+//    - 用户点击「打开设置」时拉起 `mateinfinity.exe --settings`，窗口采用
+//      `QuitMode::LastWindowClosed`；
+//    - 窗口关闭瞬间子进程自然退出，操作系统 100% 回收所有 GPU 显存、D3D11/DirectComposition
+//      对象、字体缓存与 GPUI 堆内存；
+//    - 单设置窗互斥锁 + 命名事件（Focus / RefreshErrors / Close）保证不会重复弹出多个设置窗。
 // =====================================================================
 
 mod about;
@@ -27,8 +26,15 @@ use gpui::{
     Render, Task, TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions,
 };
 use gpui_ce_elements::editable_text::actions::{default_bindings, DEFAULT_INPUT_CONTEXT};
+use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE};
+use windows::Win32::System::Threading::{
+    CreateEventW, CreateMutexW, WaitForMultipleObjects, INFINITE,
+};
 
-use crate::state::{AppContext, UiCommand};
+use crate::ipc::{
+    pulse_named_event, SettingsClient, CLOSE_SETTINGS_EVENT, FOCUS_SETTINGS_EVENT,
+    REFRESH_ERRORS_EVENT, SETTINGS_WINDOW_MUTEX,
+};
 use crate::t;
 
 use about::{render_about_page, render_licenses_modal, AboutPage};
@@ -60,9 +66,16 @@ pub struct ToastMessage {
     pub text: String,
 }
 
-/// GPUI 根设置视图。
+#[derive(Debug, Clone, Copy)]
+enum SubprocessSignal {
+    Focus,
+    RefreshErrors,
+    Close,
+}
+
+/// GPUI 根设置视图（运行在按需启停的 `--settings` 子进程中）。
 pub struct SettingsApp {
-    pub ctx: Arc<AppContext>,
+    pub ctx: Arc<SettingsClient>,
     pub active_page: NavPage,
     pub theme_mode: ThemeMode,
     pub metrics: MetricsPage,
@@ -76,7 +89,7 @@ pub struct SettingsApp {
 }
 
 impl SettingsApp {
-    pub fn new(ctx: Arc<AppContext>, cx: &mut Context<Self>) -> Self {
+    pub fn new(ctx: Arc<SettingsClient>, cx: &mut Context<Self>) -> Self {
         let theme_mode = ThemeMode::from_saved(&ctx.get_theme());
         let metrics = MetricsPage::load(&ctx);
         let plugins = PluginsPage::load(&ctx, cx);
@@ -121,7 +134,7 @@ impl SettingsApp {
         cx.notify();
     }
 
-    /// 切换语言时立即刷新所有子页的本地化快照（统一 Rust I18n，零 IPC、零延迟）。
+    /// 切换语言时立即刷新所有子页的本地化快照（统一 Rust I18n，当帧重绘）。
     pub fn refresh_all_localized(&mut self, cx: &mut Context<Self>) {
         self.metrics.refresh_localized(&self.ctx);
         self.plugins.refresh_localized(&self.ctx, cx);
@@ -400,59 +413,114 @@ impl Render for SettingsApp {
     }
 }
 
-/// 启动 GPUI Community Edition 主线程循环。
+/// 启动独立的按需 GPUI 设置窗口子进程（`mateinfinity.exe --settings`）。
 ///
-/// 使用 `QuitMode::Explicit`：启动时不自动打开设置窗，关闭设置窗仅销毁 GPU 窗口，
-/// 保持进程静默驻留任务栏与系统托盘，直到用户从菜单主动退出。
-pub fn run_gpui_app(ctx: Arc<AppContext>) {
-    let (tx, rx) = mpsc::channel::<UiCommand>();
-    ctx.bind_ui_channel(tx);
+/// 使用 `QuitMode::LastWindowClosed`：关闭设置窗口即退出子进程，
+/// 彻底释放 GPUI / Direct3D 11 / DirectComposition / 字体图集与所有堆内存。
+pub fn run_settings_subprocess() {
+    // 1. 防止短时间连点拉起多个设置窗口：已有设置窗时仅置前并立刻退出
+    let mutex = unsafe { CreateMutexW(None, false, SETTINGS_WINDOW_MUTEX) };
+    let Ok(mutex_handle) = mutex else {
+        return;
+    };
+    if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
+        unsafe {
+            let _ = CloseHandle(mutex_handle);
+        }
+        let _ = pulse_named_event(FOCUS_SETTINGS_EVENT);
+        return;
+    }
 
-    gpui_platform::application()
-        .with_quit_mode(QuitMode::Explicit)
-        .run(move |cx: &mut App| {
-            cx.bind_keys(default_bindings().as_keybindings(Some(DEFAULT_INPUT_CONTEXT)));
+    // 2. 创建跨进程控制事件（Focus / RefreshErrors / Close），供常驻进程零轮询唤醒
+    let (tx, rx) = mpsc::channel::<SubprocessSignal>();
+    let events = unsafe {
+        let ev_focus = CreateEventW(None, false, false, FOCUS_SETTINGS_EVENT).ok();
+        let ev_err = CreateEventW(None, false, false, REFRESH_ERRORS_EVENT).ok();
+        let ev_close = CreateEventW(None, false, false, CLOSE_SETTINGS_EVENT).ok();
+        (ev_focus, ev_err, ev_close)
+    };
 
-            let active_window: Arc<Mutex<Option<WindowHandle<SettingsApp>>>> =
-                Arc::new(Mutex::new(None));
-            let active_for_close = active_window.clone();
-            cx.on_window_closed(move |_cx, closed_id| {
-                if let Ok(mut slot) = active_for_close.lock() {
-                    if slot.is_some_and(|h| h.window_id() == closed_id) {
-                        *slot = None;
+    if let (Some(h_focus), Some(h_err), Some(h_close)) = events {
+        let raw = [h_focus.0 as usize, h_err.0 as usize, h_close.0 as usize];
+        std::thread::Builder::new()
+            .name("settings-signal-waiter".into())
+            .spawn(move || {
+                let handles = [
+                    HANDLE(raw[0] as isize),
+                    HANDLE(raw[1] as isize),
+                    HANDLE(raw[2] as isize),
+                ];
+                loop {
+                    let wait = unsafe { WaitForMultipleObjects(&handles, false, INFINITE) };
+                    match wait.0 {
+                        0 => {
+                            let _ = tx.send(SubprocessSignal::Focus);
+                        }
+                        1 => {
+                            let _ = tx.send(SubprocessSignal::RefreshErrors);
+                        }
+                        2 => {
+                            let _ = tx.send(SubprocessSignal::Close);
+                            break;
+                        }
+                        _ => break,
                     }
                 }
             })
-            .detach();
+            .ok();
+    }
+
+    let client = SettingsClient::new();
+
+    // 3. 运行 GPUI-CE 窗口循环，关闭窗口即自然退出并释放全部资源
+    gpui_platform::application()
+        .with_quit_mode(QuitMode::LastWindowClosed)
+        .run(move |cx: &mut App| {
+            cx.bind_keys(default_bindings().as_keybindings(Some(DEFAULT_INPUT_CONTEXT)));
+
+            let bounds = Bounds::centered(None, size(px(980.), px(680.)), cx);
+            let options = WindowOptions::default()
+                .window_bounds(WindowBounds::Windowed(bounds))
+                .window_min_size(size(px(780.), px(540.)))
+                .titlebar(Some(TitlebarOptions {
+                    title: Some("Mate∞".into()),
+                    ..Default::default()
+                }));
+
+            let Ok(win_handle): Result<WindowHandle<SettingsApp>, _> =
+                cx.open_window(options, |_window, cx| {
+                    cx.new(|cx| SettingsApp::new(client.clone(), cx))
+                })
+            else {
+                cx.quit();
+                return;
+            };
+            cx.activate(true);
 
             let rx = Arc::new(Mutex::new(rx));
-            let ctx_loop = ctx.clone();
-            let win_slot = active_window.clone();
-
             cx.spawn(async move |cx: &mut AsyncApp| loop {
                 let rx_bg = rx.clone();
-                let cmd = cx
+                let sig = cx
                     .background_spawn(async move { rx_bg.lock().ok().and_then(|r| r.recv().ok()) })
                     .await;
-
-                match cmd {
-                    Some(UiCommand::ShowSettings) => {
-                        let ctx_open = ctx_loop.clone();
-                        let slot = win_slot.clone();
-                        cx.update(|cx| open_or_focus_settings(ctx_open, &slot, cx));
-                    }
-                    Some(UiCommand::PluginErrorsUpdated) => {
-                        let slot = win_slot.clone();
+                match sig {
+                    Some(SubprocessSignal::Focus) => {
                         cx.update(|cx| {
-                            let handle = slot.lock().ok().and_then(|g| *g);
-                            if let Some(h) = handle {
-                                let _ = h.update(cx, |view, _, cx| {
-                                    view.sync_plugin_errors(cx);
-                                });
-                            }
+                            let _ = win_handle.update(cx, |view, window, cx| {
+                                view.refresh_all_localized(cx);
+                                window.activate();
+                            });
+                            cx.activate(true);
                         });
                     }
-                    Some(UiCommand::Quit) | None => {
+                    Some(SubprocessSignal::RefreshErrors) => {
+                        cx.update(|cx| {
+                            let _ = win_handle.update(cx, |view, _, cx| {
+                                view.sync_plugin_errors(cx);
+                            });
+                        });
+                    }
+                    Some(SubprocessSignal::Close) | None => {
                         cx.update(|cx| cx.quit());
                         break;
                     }
@@ -460,45 +528,8 @@ pub fn run_gpui_app(ctx: Arc<AppContext>) {
             })
             .detach();
         });
-}
 
-fn open_or_focus_settings(
-    ctx: Arc<AppContext>,
-    slot: &Arc<Mutex<Option<WindowHandle<SettingsApp>>>>,
-    cx: &mut App,
-) {
-    let existing = slot.lock().ok().and_then(|g| *g);
-    if let Some(handle) = existing {
-        if handle
-            .update(cx, |view, window, cx| {
-                view.refresh_all_localized(cx);
-                window.activate();
-            })
-            .is_ok()
-        {
-            cx.activate(true);
-            return;
-        }
-    }
-
-    let bounds = Bounds::centered(None, size(px(980.), px(680.)), cx);
-    let options = WindowOptions::default()
-        .window_bounds(WindowBounds::Windowed(bounds))
-        .window_min_size(size(px(780.), px(540.)))
-        .titlebar(Some(TitlebarOptions {
-            title: Some("Mate∞".into()),
-            ..Default::default()
-        }));
-
-    match cx.open_window(options, |_window, cx| cx.new(|cx| SettingsApp::new(ctx, cx))) {
-        Ok(handle) => {
-            if let Ok(mut guard) = slot.lock() {
-                *guard = Some(handle);
-            }
-            cx.activate(true);
-        }
-        Err(e) => {
-            eprintln!("[ui] 打开 GPUI 设置窗口失败: {e}");
-        }
+    unsafe {
+        let _ = CloseHandle(mutex_handle);
     }
 }

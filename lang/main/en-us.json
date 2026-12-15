@@ -43,6 +43,15 @@
     "licenses_permissive_section": "Other Dependencies",
     "language_title": "Language",
     "language_desc": "Switch UI language (defaults to system language on first launch)",
+    "sensor_service_title": "Hardware Sensor Service (PawnIO)",
+    "sensor_service_desc": "Install a read-only system service to read CPU temp & power without admin privileges (one-time UAC only)",
+    "sensor_status_running": "Running (No UAC)",
+    "sensor_status_stopped": "Stopped",
+    "sensor_status_not_installed": "Not Installed",
+    "sensor_status_driver_missing": "PawnIO Driver Missing",
+    "sensor_btn_install": "Enable",
+    "sensor_btn_start": "Start",
+    "sensor_btn_uninstall": "Uninstall",
     "footer": "Built with GPUI · Rust"
   },
   "display": {
@@ -143,7 +152,9 @@
     "plugins_save_failed": "Failed to save {0} items",
     "plugins_partial": "Saved {0}, failed {1}",
     "align_load_failed": "Failed to load align config: {0}",
-    "language_changed": "Language changed"
+    "language_changed": "Language changed",
+    "sensor_service_installed": "Hardware sensor service enabled; CPU temp & power now work without UAC",
+    "sensor_service_uninstalled": "Hardware sensor service uninstalled"
   },
   "dialog": {
     "plugin_error_title": "Plugin load failed ({0})",

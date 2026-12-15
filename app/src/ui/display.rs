@@ -16,7 +16,7 @@ use gpui::{div, prelude::*, px, Context, Entity, FontWeight, IntoElement, Subscr
 use gpui_ce_elements::editable_text::{EditableTextState, StringStorage, TextChanged};
 
 use crate::config::DisplayState;
-use crate::state::AppContext;
+use crate::ipc::SettingsClient;
 use crate::t;
 
 use super::theme::{parse_hex_color, Palette};
@@ -56,7 +56,7 @@ pub struct DisplayPage {
 }
 
 impl DisplayPage {
-    pub fn load(ctx: &Arc<AppContext>, cx: &mut Context<SettingsApp>) -> Self {
+    pub fn load(ctx: &Arc<SettingsClient>, cx: &mut Context<SettingsApp>) -> Self {
         let saved = ctx.get_display_state();
         let draft = saved.clone();
 
@@ -139,10 +139,9 @@ impl DisplayPage {
         self.danger_color_input.update(cx, |s, cx| s.emplace(&dc, cx));
     }
 
-    pub fn save(&mut self, ctx: &Arc<AppContext>) -> Result<(), String> {
+    pub fn save(&mut self, ctx: &Arc<SettingsClient>) -> Result<(), String> {
         self.sync_cell_width();
-        ctx.save_display_state(self.draft.clone())
-            .map_err(|e| e.localized_message())?;
+        ctx.save_display_state(self.draft.clone())?;
         self.saved = self.draft.clone();
         Ok(())
     }
