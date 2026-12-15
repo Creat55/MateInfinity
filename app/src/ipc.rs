@@ -101,7 +101,7 @@ pub fn pulse_named_event(name: PCWSTR) -> bool {
 
 /// 打开或置前 GPUI 设置子进程：
 /// - 若 `--settings` 子进程已在运行，发事件让其窗口置前；
-/// - 否则按需拉起一个新的 `mateinfinity.exe --settings` 子进程。
+/// - 否则按需拉起一个新的 `MateInfinity.exe --settings` 子进程。
 pub fn open_or_focus_settings_subprocess() {
     if pulse_named_event(FOCUS_SETTINGS_EVENT) {
         return;

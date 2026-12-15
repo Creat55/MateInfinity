@@ -3,7 +3,7 @@
 //  ---------------------------------------------------------------------
 //  按需启动、关闭即彻底释放资源的 GPUI-CE 0.3.0 设置窗口子进程（`--settings`）：
 //    - 平时仅常驻超轻量 Win32/D2D 任务栏监控进程，完全不加载 GPUI / D3D11 / 字体图集；
-//    - 用户点击「打开设置」时拉起 `mateinfinity.exe --settings`，窗口采用
+//    - 用户点击「打开设置」时拉起 `MateInfinity.exe --settings`，窗口采用
 //      `QuitMode::LastWindowClosed`；
 //    - 窗口关闭瞬间子进程自然退出，操作系统 100% 回收所有 GPU 显存、D3D11/DirectComposition
 //      对象、字体缓存与 GPUI 堆内存；
@@ -418,7 +418,7 @@ impl Render for SettingsApp {
     }
 }
 
-/// 启动独立的按需 GPUI 设置窗口子进程（`mateinfinity.exe --settings`）。
+/// 启动独立的按需 GPUI 设置窗口子进程（`MateInfinity.exe --settings`）。
 ///
 /// 使用 `QuitMode::LastWindowClosed`：关闭设置窗口即退出子进程，
 /// 彻底释放 GPUI / Direct3D 11 / DirectComposition / 字体图集与所有堆内存。

@@ -46,7 +46,7 @@ const SERVICE_DISPLAY_NAME: &str = "MateInfinity Hardware Sensor Service";
 const SERVICE_DESC_TEXT: &str =
     "Read-only PawnIO CPU temperature and power sensor service for MateInfinity.";
 const PROTECTED_DIR_NAME: &str = "MateInfinity Sensor";
-const SERVICE_EXE_NAME: &str = "mateinfinity-sensor.exe";
+const SERVICE_EXE_NAME: &str = "MateInfinitySensor.exe";
 const PAWNIO_MODULES: &[&str] = &["IntelMSR.bin", "AMDFamily17.bin", "AMDFamily10.bin"];
 
 /// 传感器服务当前状态（跨进程 IPC 与 UI 共用）。

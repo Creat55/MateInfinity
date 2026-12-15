@@ -9,6 +9,10 @@ edition = "2021"
 name = "mateinfinity_lib"
 crate-type = ["rlib"]
 
+[[bin]]
+name = "MateInfinity"
+path = "src/main.rs"
+
 [build-dependencies]
 embed-resource = "3"
 # build.rs 解析 scripts/plugins.mjs 产出的 resources/plugins.json

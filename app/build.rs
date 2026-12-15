@@ -33,19 +33,53 @@ fn main() {
     }
 }
 
-/// 嵌入 Windows 应用图标（资源 ID = 1）。
+/// 嵌入 Windows 应用图标（资源 ID = 1）与版本信息（任务管理器进程/详情页统一显示 MateInfinity）。
 fn embed_windows_icon(manifest_dir: &Path) {
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR 未设置"));
     let icon_path = manifest_dir.join("icons").join("icon.ico");
     let icon_escaped = icon_path.to_string_lossy().replace('\\', "\\\\");
 
-    let rc_content = format!("1 ICON \"{icon_escaped}\"\n");
+    let pkg_ver = env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "0.1.0".to_string());
+    let mut nums = pkg_ver.split('.').map(|s| s.parse::<u16>().unwrap_or(0));
+    let v_maj = nums.next().unwrap_or(0);
+    let v_min = nums.next().unwrap_or(1);
+    let v_pat = nums.next().unwrap_or(0);
+
+    let rc_content = format!(
+        r#"1 ICON "{icon_escaped}"
+
+1 VERSIONINFO
+FILEVERSION {v_maj},{v_min},{v_pat},0
+PRODUCTVERSION {v_maj},{v_min},{v_pat},0
+FILEOS 0x40004
+FILETYPE 0x1
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "Creat.wu\0"
+      VALUE "FileDescription", "MateInfinity\0"
+      VALUE "FileVersion", "{pkg_ver}\0"
+      VALUE "InternalName", "MateInfinity\0"
+      VALUE "OriginalFilename", "MateInfinity.exe\0"
+      VALUE "ProductName", "MateInfinity\0"
+      VALUE "ProductVersion", "{pkg_ver}\0"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0409, 1200
+  END
+END
+"#
+    );
     let rc_path = out_dir.join("mateinfinity_icon.rc");
-    fs::write(&rc_path, rc_content).expect("写入 Windows 图标资源脚本失败");
+    fs::write(&rc_path, rc_content).expect("写入 Windows 资源脚本失败");
 
     embed_resource::compile(&rc_path, embed_resource::NONE)
         .manifest_required()
-        .expect("编译 Windows 图标资源失败");
+        .expect("编译 Windows 资源失败");
 }
 
 /// 插件 DLL 的「兜底复制」：只在 resources/ 一个清单 DLL 都没有时执行。
