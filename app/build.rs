@@ -175,13 +175,29 @@ fn sync_matching_profile_plugins(app_resources: &Path, target_res: &Path) {
     }
 
     let _ = fs::copy(&manifest_path, target_res.join(MANIFEST_FILE));
+    let mut expected_dlls = std::collections::HashSet::new();
     if let Some(plugins) = json.get("plugins").and_then(|v| v.as_array()) {
         for p in plugins {
             if let Some(file) = p.get("file").and_then(|f| f.as_str()) {
+                expected_dlls.insert(file.to_ascii_lowercase());
                 let src = app_resources.join(file);
                 if src.is_file() {
                     let _ = fs::copy(&src, target_res.join(file));
                 }
+            }
+        }
+    }
+    // 清理 target/<profile>/resources/ 下已不在清单内的历史/被剔除 DLL
+    if let Ok(entries) = fs::read_dir(target_res) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if name.to_ascii_lowercase().ends_with(".dll")
+                && !expected_dlls.contains(&name.to_ascii_lowercase())
+            {
+                let _ = fs::remove_file(&path);
             }
         }
     }

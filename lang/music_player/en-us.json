@@ -1,7 +1,7 @@
 {
   "plugin": { "name": "Music Player", "description": "Simple player, global hotkeys, live oscilloscope" },
   "config": {
-    "music_dir": { "label": "Music Dir", "description": "Scan for audio files (mp3/wav/flac/ogg)" },
+    "music_dir": { "label": "Music Dir", "description": "Scan for audio files (mp3/wav/flac/ogg/m4a/aac)" },
     "include_subdirectories": { "label": "Subdirs", "description": "Recursively scan subdirectories" },
     "shuffle_play": { "label": "Shuffle", "description": "Random next track, else sequential" },
     "play_pause_key": { "label": "Play/Pause", "description": "Click then press key combo" },

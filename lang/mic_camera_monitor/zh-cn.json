@@ -8,5 +8,5 @@
   },
   "status": { "in_use": "使用中" },
   "label": { "process": "进程：" },
-  "device": { "camera": "摄像头", "microphone": "麦克风" }
+  "device": { "camera": "摄像头", "microphone": "麦克风", "both": "摄像头+麦克风" }
 }

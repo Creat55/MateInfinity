@@ -21,7 +21,7 @@
  */
 import { execSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -29,6 +29,9 @@ const ROOT = resolve(fileURLToPath(new URL('.', import.meta.url)), '..')
 const RESOURCES_DIR = join(ROOT, 'app', 'resources')
 const MANIFEST_NAME = 'plugins.json'
 const PROFILES = ['debug', 'release']
+/** 默认发布构建剔除的实验性/待完善插件（传 --all 可强制包含全部工作区插件）。 */
+const DEFAULT_EXCLUDED_PLUGINS = new Set(['email_monitor_plugin', 'smzdm_plugin'])
+const INCLUDE_ALL = process.argv.includes('--all')
 /** 构建产物扩展名白名单：只按扩展名识别 DLL，不按命名约定过滤（清单即权威）。 */
 const ARTIFACT_EXT_RE = /\.(dll|so|dylib)$/i
 
@@ -54,6 +57,7 @@ function derivePlugins() {
     if (pkg.targets.some((t) => t.kind.includes('bin'))) continue
     const lib = pkg.targets.find((t) => t.crate_types.includes('cdylib'))
     if (!lib) continue
+    if (!INCLUDE_ALL && DEFAULT_EXCLUDED_PLUGINS.has(pkg.name)) continue
     plugins.push({ crateName: pkg.name, libName: lib.name, version: pkg.version })
   }
   plugins.sort((a, b) => a.crateName.localeCompare(b.crateName))
@@ -101,6 +105,14 @@ function copyArtifacts(profile, plugins, targetDir) {
         `插件 crate 已由 workspace members 声明，但 ${profile} 产物缺失。请在仓库根目录执行 ` +
         `node scripts/plugins.mjs build ${profile}（不要只在插件自己的目录里 cargo build）。`,
     )
+  }
+
+  // 清理清单之外的历史/已剔除插件 DLL，避免残留进构建目录或发布包
+  const expectedFiles = new Set(entries.map((e) => e.file))
+  for (const name of readdirSync(RESOURCES_DIR)) {
+    if (ARTIFACT_EXT_RE.test(name) && !expectedFiles.has(name)) {
+      rmSync(join(RESOURCES_DIR, name), { force: true })
+    }
   }
 
   for (const entry of entries) {
@@ -172,9 +184,15 @@ function sync(profile) {
   verify(entries, profile, plugins)
   const manifest = writeManifest(entries, profile)
 
-  // 同步一份到 <target>/<profile>/resources/，避免直接运行 target/<profile>/MateInfinity.exe 时加载到旧版插件 DLL
+  // 同步一份到 <target>/<profile>/resources/，并清理该目录下清单之外的旧/已剔除 DLL
   const profileResDir = join(targetDir, profile, 'resources')
   mkdirSync(profileResDir, { recursive: true })
+  const expectedFiles = new Set(entries.map((e) => e.file))
+  for (const name of readdirSync(profileResDir)) {
+    if (ARTIFACT_EXT_RE.test(name) && !expectedFiles.has(name)) {
+      rmSync(join(profileResDir, name), { force: true })
+    }
+  }
   for (const entry of entries) {
     copyFileSync(join(RESOURCES_DIR, entry.file), join(profileResDir, entry.file))
   }
@@ -207,7 +225,8 @@ function build(profile) {
   sync(profile)
 }
 
-const [command, profile] = process.argv.slice(2)
+const positionalArgs = process.argv.slice(2).filter((a) => !a.startsWith('--'))
+const [command, profile] = positionalArgs
 if (command === 'list') {
   const { plugins, targetDir } = derivePlugins()
   console.log(JSON.stringify({ targetDir, plugins: plugins.map((p) => ({ crate: p.crateName, file: artifactName(p.libName), version: p.version })) }, null, 2))

@@ -1,7 +1,7 @@
 {
   "plugin": { "name": "音乐播放器", "description": "简易音乐播放器，全局快捷键控制，实时示波器" },
   "config": {
-    "music_dir": { "label": "音乐目录", "description": "扫描此目录下的音频文件（mp3/wav/flac/ogg）" },
+    "music_dir": { "label": "音乐目录", "description": "扫描此目录下的音频文件（mp3/wav/flac/ogg/m4a/aac）" },
     "include_subdirectories": { "label": "包含子目录", "description": "勾选后递归扫描子目录下的音频文件" },
     "shuffle_play": { "label": "随机播放", "description": "勾选后下一首随机选择，否则按列表顺序播放" },
     "play_pause_key": { "label": "播放/暂停", "description": "点击后按下快捷键组合" },

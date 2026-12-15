@@ -8,5 +8,5 @@
   },
   "status": { "in_use": "In Use" },
   "label": { "process": "Proc:" },
-  "device": { "camera": "Cam", "microphone": "Mic" }
+  "device": { "camera": "Cam", "microphone": "Mic", "both": "Cam & Mic" }
 }

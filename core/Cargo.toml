@@ -1,6 +1,6 @@
 [package]
 name = "mateinfinity_core"
-version = "0.1.0"
+version = "1.0.0"
 description = "Mate∞ shared core (config, unified Rust i18n, IPC, Windows native helpers)"
 authors = ["Creat.wu"]
 edition = "2021"

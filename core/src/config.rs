@@ -61,13 +61,13 @@ impl Default for DisplayState {
             danger_level: 80,
 
             window_height_offset: 0,
-            window_x_offset: 0,
+            window_x_offset: -4,
             window_y_offset: 0,
 
-            cell_width: 96,
+            cell_width: 100,
             label_width: 36,
-            label_gap: 4,
-            value_width: 56,
+            label_gap: 2,
+            value_width: 62,
             cell_height: 18,
             cell_gap_x: 4,
             cell_gap_y: 2,
@@ -77,9 +77,43 @@ impl Default for DisplayState {
     }
 }
 
-#[derive(Debug, Serialize, Deserialize, Clone, Default)]
+#[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct MetricEnabledState {
     pub metrics: IndexMap<String, bool>,
+}
+
+impl Default for MetricEnabledState {
+    /// 默认启用的插件、显示开关与指标展示顺序（直接对齐 v1.0 推荐布局）。
+    fn default() -> Self {
+        let mut metrics = IndexMap::new();
+        for (k, v) in [
+            ("sysinfo$cpu_usage", true),
+            ("sysinfo$cpu_temp", true),
+            ("nvidia_gpu$power", true),
+            ("nvidia_gpu$temp", true),
+            ("sysinfo$net_download", true),
+            ("sysinfo$net_upload", true),
+            ("clipboard$clipboard", true),
+            ("music_player$music_player", true),
+            ("weather$weather", true),
+            ("sysinfo$cpu_power", false),
+            ("sysinfo$mem_usage", false),
+            ("mic_camera_monitor$mic_camera_monitor", false),
+            ("nvidia_gpu$usage", false),
+            ("nvidia_gpu$mem_used", false),
+            ("nvidia_gpu$mem_total", false),
+            ("nvidia_gpu$mem_usage", false),
+            ("sysinfo$mem_used", false),
+            ("sysinfo$mem_total", false),
+            ("sysinfo$cpu_freq", false),
+            ("sysinfo$disk_read", false),
+            ("sysinfo$disk_write", false),
+            ("sysinfo$disk_temp", false),
+        ] {
+            metrics.insert(k.to_string(), v);
+        }
+        Self { metrics }
+    }
 }
 
 impl MetricEnabledState {
@@ -92,9 +126,36 @@ impl MetricEnabledState {
     }
 }
 
-#[derive(Debug, Serialize, Deserialize, Clone, Default)]
+#[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct PluginConfigs {
     pub plugins: IndexMap<String, IndexMap<String, String>>,
+}
+
+impl Default for PluginConfigs {
+    /// 通用插件默认配置（不含个人本地音乐路径与私人城市名）。
+    fn default() -> Self {
+        let mut plugins: IndexMap<String, IndexMap<String, String>> = IndexMap::new();
+
+        let mut music = IndexMap::new();
+        music.insert("include_subdirectories".into(), "1".into());
+        music.insert("show_oscilloscope".into(), "spectrum".into());
+        plugins.insert("music_player".into(), music);
+
+        let mut weather = IndexMap::new();
+        weather.insert(Self::ALIGNMENT_KEY.into(), Self::ALIGNMENT_RIGHT.into());
+        weather.insert("source".into(), "open_meteo".into());
+        plugins.insert("weather".into(), weather);
+
+        let mut mic_cam = IndexMap::new();
+        mic_cam.insert(Self::ALIGNMENT_KEY.into(), Self::ALIGNMENT_RIGHT.into());
+        plugins.insert("mic_camera_monitor".into(), mic_cam);
+
+        let mut clipboard = IndexMap::new();
+        clipboard.insert("history_budget_mb".into(), "256".into());
+        plugins.insert("clipboard".into(), clipboard);
+
+        Self { plugins }
+    }
 }
 
 impl PluginConfigs {

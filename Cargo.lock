@@ -3484,7 +3484,7 @@ dependencies = [
 
 [[package]]
 name = "mateinfinity"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "embed-resource",
  "indexmap",
@@ -3498,7 +3498,7 @@ dependencies = [
 
 [[package]]
 name = "mateinfinity_core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "indexmap",
  "serde",
@@ -3510,7 +3510,7 @@ dependencies = [
 
 [[package]]
 name = "mateinfinity_settings"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "embed-resource",
  "gpui-ce",
@@ -3590,7 +3590,7 @@ dependencies = [
 
 [[package]]
 name = "mic_camera_monitor"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "monitor_plugin_abi",
  "windows 0.57.0",
@@ -3659,7 +3659,7 @@ dependencies = [
 
 [[package]]
 name = "music_player_plugin"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "cpal",
  "monitor_plugin_abi",
