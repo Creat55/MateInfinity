@@ -29,6 +29,7 @@
 //  本模块只负责"探测 + 分发"逻辑。
 // =====================================================================
 
+pub mod parts;
 mod win10;
 mod win11;
 
@@ -39,7 +40,8 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use crate::monitor::taskbar::geometry::PositionMode;
 use crate::monitor::trace;
 
-// invalidate_uia_cache 供 monitor 线程在任务栏位置/系统设置变化时调用
+// invalidate_uia_cache 与 PartsWatcher 供 monitor 线程调用
+pub use parts::PartsWatcher;
 pub use win11::invalidate_uia_cache;
 
 /// 首次启动自动检测定位模式。
@@ -116,16 +118,22 @@ pub fn available_zone(
 }
 
 /// 托盘侧空段：[图标区右沿 + gap, 托盘左沿 - gap]。
+///
+/// 探测成功但无剩余空间时返回 0 宽区间 `Some(AvailableZone { left, right: left })`，
+/// 区分「确实没有空间」与 `None`（探测失败），避免误沿用陈旧缓存区间。
 fn tray_side_zone(taskbar_hwnd: HWND, gap: i32) -> Option<AvailableZone> {
-    let tray = find_tray()?;
+    let tray_hwnd_left = find_tray().map(|r| r.left);
+    let tray_uia_left = parts::latest_parts(taskbar_hwnd).and_then(|p| p.tray_left);
+    let tray_left = match (tray_hwnd_left, tray_uia_left) {
+        (Some(a), Some(b)) => a.min(b),
+        (Some(a), None) => a,
+        (None, Some(b)) => b,
+        (None, None) => return None,
+    };
     let icons_rect = win11::find_icons_area(taskbar_hwnd).or_else(|| win10::find_icons_area(taskbar_hwnd))?;
     let left = icons_rect.right + gap;
-    let right = tray.left - gap;
-    if right > left {
-        Some(AvailableZone { left, right })
-    } else {
-        None
-    }
+    let right = (tray_left - gap).max(left);
+    Some(AvailableZone { left, right })
 }
 
 /// 图标簇左侧锚点：右沿 = 图标簇（含 Start/Search）左沿 - gap，向左延伸到任务栏左沿。
@@ -160,8 +168,14 @@ fn icons_anchor_zone(taskbar_hwnd: HWND, taskbar_rect: &RECT, gap: i32) -> Optio
         }
     }
 
-    // 左沿取任务栏左沿：向左延伸但不越出任务栏。
-    let left = taskbar_rect.left;
+    // 左沿取任务栏左沿；若 Win11 左侧启用了 Widgets（小组件）按钮且在图标簇左侧，
+    // 左沿再右移避开小组件入口，防止压住天气/小组件按钮。
+    let mut left = taskbar_rect.left;
+    if let Some(wr) = parts::latest_parts(taskbar_hwnd).and_then(|p| p.widgets_right) {
+        if wr > left && wr < right {
+            left = wr + gap;
+        }
+    }
     let right = right.max(left); // 无空间时退化为 0 宽区间（上层隐藏），绝不贴屏幕最左
 
     let debug = anchor_debug_enabled();

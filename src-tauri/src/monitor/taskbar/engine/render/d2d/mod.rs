@@ -76,6 +76,8 @@ use text::{TextCache, TextRenderer};
 pub struct D2dRenderer {
     hwnd: HWND,
     display: DisplayState,
+    /// 待原子提交的位置（父窗口客户坐标）：仅在移动/缩放时为 Some，内容刷新时为 None。
+    pending_move: Option<POINT>,
 
     // D2D / DirectWrite factories（创建一次，长期持有）
     factory: ID2D1Factory,
@@ -104,6 +106,7 @@ impl D2dRenderer {
         Ok(Self {
             hwnd,
             display,
+            pending_move: None,
             factory,
             target: None,
             brush: None,
@@ -113,6 +116,20 @@ impl D2dRenderer {
             cached_params: CachedParams::new(),
             text_cache: TextCache::new(),
         })
+    }
+
+    /// 绑定新的渲染目标窗口（例如 Explorer 重启后重建 BarWindow）。
+    /// D2D target 绑定在 mem_dc 而非 hwnd 上，因此无需重建 D2D 资源，只需失效已提交帧缓存。
+    pub fn set_hwnd(&mut self, hwnd: HWND) {
+        if self.hwnd.0 != hwnd.0 {
+            self.hwnd = hwnd;
+            self.compositor.invalidate_presented();
+        }
+    }
+
+    /// 强制下一帧提交位置（即使像素无变化也通知 DWM 移动窗口）。
+    pub fn clear_pending_move(&mut self) {
+        self.pending_move = None;
     }
 
     // ---- DPI ----
@@ -189,6 +206,9 @@ impl D2dRenderer {
 
     /// 无数据时清屏 + present（避免上次内容残留）。
     fn render_empty(&mut self) -> Result<(), AppError> {
+        if self.hwnd.0 == 0 {
+            return Ok(());
+        }
         self.compositor.ensure_dib()?;
         self.ensure_target()?;
         let target = self.target.as_ref().unwrap();
@@ -197,7 +217,8 @@ impl D2dRenderer {
             target.Clear(Some(&D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: WINDOW_BASE_ALPHA }));
             let _ = target.EndDraw(None, None);
         }
-        self.compositor.present(self.hwnd)?;
+        let move_at = self.pending_move.take();
+        let _ = self.compositor.present(self.hwnd, move_at)?;
         Ok(())
     }
 }
@@ -235,6 +256,9 @@ impl Renderer for D2dRenderer {
     }
 
     fn render(&mut self, tiles: &[Tile], layout: &Layout, _reason: RenderReason) -> Result<(), AppError> {
+        if self.hwnd.0 == 0 {
+            return Ok(());
+        }
         let (width, height) = self.compositor.size();
         if width <= 0 || height <= 0 || tiles.is_empty() {
             if width > 0 && height > 0 {
@@ -243,13 +267,12 @@ impl Renderer for D2dRenderer {
             return Ok(());
         }
 
-        // 1. 确保资源就绪
+        // 1. 确保文本格式与 DIB 就绪
         let dpi = self.dpi();
         let scale = dpi as f64 / 96.0;
         let font_size_physical = (self.display.font_size as f64 * scale) as u32;
         self.text_renderer.ensure(font_size_physical, &self.display.font_family)?;
         self.compositor.ensure_dib()?;
-        self.ensure_target()?;
 
         // 2. P1-3: 获取缓存的 LayoutParams（dpi/display/height 不变时返回缓存）
         let params = self.cached_params.get(&self.display, dpi, height);
@@ -260,66 +283,77 @@ impl Renderer for D2dRenderer {
         // 4. P2-5: 构造 Scene（提前算好每个 tile 的像素 rect）
         let scene = build_scene(tiles, layout, &params, width, height);
 
-        // 5. P2-4: 构造 RenderContext（split borrow，零 COM clone）
-        let formats = self
-            .text_renderer
-            .formats()
-            .ok_or_else(|| AppError::BusinessLogic(crate::t!("error.text_format")))?;
-        let ctx = RenderContext {
-            target: self.target.as_ref().unwrap(),
-            brush: self.brush.as_ref().unwrap(),
-            formats,
-            colors: &self.cached_colors,
-            params: &params,
-            text_cache: &self.text_cache,
-            dpi_scale: scale as f32,
-            dwrite: self.text_renderer.dwrite(),
-        };
+        // 5-6. 绘制：遇到 D2DERR_RECREATE_TARGET 等错误时立即重建 target 并重试一次，避免丢帧。
+        let mut drew = false;
+        for attempt in 0..2 {
+            self.ensure_target()?;
+            let formats = self
+                .text_renderer
+                .formats()
+                .ok_or_else(|| AppError::BusinessLogic(crate::t!("error.text_format")))?;
+            let ctx = RenderContext {
+                target: self.target.as_ref().unwrap(),
+                brush: self.brush.as_ref().unwrap(),
+                formats,
+                colors: &self.cached_colors,
+                params: &params,
+                text_cache: &self.text_cache,
+                dpi_scale: scale as f32,
+                dwrite: self.text_renderer.dwrite(),
+            };
 
-        // 6. 绘制：遍历 Scene.nodes → match content → 对应 Painter
-        let end_result = unsafe {
-            ctx.target.BeginDraw();
-            ctx.target.Clear(Some(&D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: WINDOW_BASE_ALPHA }));
+            let end_result = unsafe {
+                ctx.target.BeginDraw();
+                ctx.target.Clear(Some(&D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: WINDOW_BASE_ALPHA }));
 
-            for node in &scene.nodes {
-                let tile = &tiles[node.tile_index];
-                match &tile.content {
-                    TileContent::V1Text { .. } => V1Painter::paint(&ctx, &node.rect, tile),
-                    TileContent::V2Text { .. } => V2Painter::paint(&ctx, &node.rect, tile),
-                    TileContent::V3Custom { .. } => V3Painter::paint(&ctx, &node.rect, tile),
+                for node in &scene.nodes {
+                    let tile = &tiles[node.tile_index];
+                    match &tile.content {
+                        TileContent::V1Text { .. } => V1Painter::paint(&ctx, &node.rect, tile),
+                        TileContent::V2Text { .. } => V2Painter::paint(&ctx, &node.rect, tile),
+                        TileContent::V3Custom { .. } => V3Painter::paint(&ctx, &node.rect, tile),
+                    }
                 }
+
+                // 翻页箭头：仅 page_count > 1 时出现；首/末页置灰。
+                if layout.page_count > 1 {
+                    let (left, right) = arrow_rects(layout, width, height);
+                    if let Some(rect) = left {
+                        let color = if layout.page_index > 0 { ctx.colors.text } else { ctx.colors.label };
+                        ctx.draw_text("‹", &rect, color, Align::Center);
+                    }
+                    if let Some(rect) = right {
+                        let color = if layout.page_index + 1 < layout.page_count {
+                            ctx.colors.text
+                        } else {
+                            ctx.colors.label
+                        };
+                        ctx.draw_text("›", &rect, color, Align::Center);
+                    }
+                }
+
+                ctx.target.EndDraw(None, None)
+            };
+
+            if end_result.is_ok() {
+                drew = true;
+                break;
             }
-
-            // 翻页箭头：仅 page_count > 1 时出现；首/末页置灰。
-            if layout.page_count > 1 {
-                let (left, right) = arrow_rects(layout, width, height);
-                if let Some(rect) = left {
-                    let color = if layout.page_index > 0 { ctx.colors.text } else { ctx.colors.label };
-                    ctx.draw_text("‹", &rect, color, Align::Center);
-                }
-                if let Some(rect) = right {
-                    let color = if layout.page_index + 1 < layout.page_count {
-                        ctx.colors.text
-                    } else {
-                        ctx.colors.label
-                    };
-                    ctx.draw_text("›", &rect, color, Align::Center);
-                }
-            }
-
-            ctx.target.EndDraw(None, None)
-        };
-
-        // ctx 的借用在此处已结束（NLL），可以修改 self.target
-        if end_result.is_err() {
-            // D2DERR_RECREATE_TARGET 等：丢弃 target，下帧重建
+            // D2DERR_RECREATE_TARGET 等：丢弃 target，首轮立即重建重试
             self.target = None;
             self.brush = None;
+            if attempt == 1 {
+                return Ok(());
+            }
+        }
+
+        if !drew {
             return Ok(());
         }
 
-        // 7. 上屏
-        self.compositor.present(self.hwnd)?;
+        // 7. 原子上屏（移动/缩放 + 新像素单次 DWM 提交；字节未变则零开销跳过）
+        let move_at = self.pending_move.take();
+        let _ = self.compositor.present(self.hwnd, move_at)?;
         Ok(())
     }
 
@@ -341,7 +375,7 @@ impl Renderer for D2dRenderer {
     }
 
     fn set_position(&mut self, x: i32, y: i32) {
-        self.compositor.set_position(x, y);
+        self.pending_move = Some(POINT { x, y });
     }
 
     fn size(&self) -> (u32, u32) {
