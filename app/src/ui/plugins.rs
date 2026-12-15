@@ -26,10 +26,11 @@ use crate::ipc::SettingsClient;
 use crate::monitor::plugin_manager::plugin_handle::{SafeConfigItem, SafePluginInfo};
 use crate::t;
 
+use super::icons::{self, svg_icon};
 use super::theme::Palette;
 use super::widgets::{
-    card, dirty_dot, pill_tag, primary_button, secondary_button, small_button, styled_text_input,
-    toggle_switch,
+    card, dirty_dot, pill_tag, primary_button, secondary_button, small_icon_button,
+    styled_text_input, toggle_switch,
 };
 use super::{SettingsApp, ToastKind};
 
@@ -591,9 +592,9 @@ pub fn render_plugins_page(
                             .justify_end()
                             .gap_1()
                             .child(
-                                small_button(
+                                small_icon_button(
                                     SharedString::from(format!("cfg-num-m:{id_str}")),
-                                    "−",
+                                    icons::MINUS,
                                     true,
                                     p,
                                 )
@@ -618,9 +619,9 @@ pub fn render_plugins_page(
                                 div().w(px(140.))
                             })
                             .child(
-                                small_button(
+                                small_icon_button(
                                     SharedString::from(format!("cfg-num-p:{id_str}")),
-                                    "+",
+                                    icons::PLUS,
                                     true,
                                     p,
                                 )
@@ -680,11 +681,15 @@ pub fn render_plugins_page(
                             .text_xs()
                             .text_color(p.text)
                             .child(current_label)
-                            .child(
-                                div()
-                                    .text_color(p.text_subtle)
-                                    .child(if is_open { "▲" } else { "▼" }),
-                            )
+                            .child(svg_icon(
+                                if is_open {
+                                    icons::CHEVRON_UP
+                                } else {
+                                    icons::CHEVRON_DOWN
+                                },
+                                13.,
+                                p.text_subtle,
+                            ))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if this.plugins.open_select.as_ref() == Some(&toggle_k) {
                                     this.plugins.open_select = None;
@@ -798,9 +803,9 @@ pub fn render_plugins_page(
                                     .child(display_text),
                             )
                             .child(
-                                secondary_button(
+                                small_icon_button(
                                     SharedString::from(format!("cfg-dir-btn:{id_str}")),
-                                    t!("plugins.select_dir"),
+                                    icons::FOLDER,
                                     true,
                                     p,
                                 )

@@ -19,9 +19,10 @@ use crate::config::DisplayState;
 use crate::ipc::SettingsClient;
 use crate::t;
 
+use super::icons::{self, svg_icon};
 use super::theme::{parse_hex_color, Palette};
 use super::widgets::{
-    card, card_header, primary_button, secondary_button, small_button, styled_text_input,
+    card, card_header, primary_button, secondary_button, small_icon_button, styled_text_input,
 };
 use super::{SettingsApp, ToastKind};
 
@@ -202,7 +203,7 @@ fn stepper_i32(
         .items_center()
         .gap_2()
         .child(
-            small_button((id_base, 0usize), "−", can_minus, p).on_click(cx.listener(
+            small_icon_button((id_base, 0usize), icons::MINUS, can_minus, p).on_click(cx.listener(
                 move |this, _, _, cx| {
                     let next = (val - step).clamp(min, max);
                     on_minus(this, next);
@@ -227,7 +228,7 @@ fn stepper_i32(
                 .child(format!("{val} {suffix}")),
         )
         .child(
-            small_button((id_base, 1usize), "+", can_plus, p).on_click(cx.listener(
+            small_icon_button((id_base, 1usize), icons::PLUS, can_plus, p).on_click(cx.listener(
                 move |this, _, _, cx| {
                     let next = (val + step).clamp(min, max);
                     on_plus(this, next);
@@ -581,11 +582,15 @@ pub fn render_display_page(
                 .text_xs()
                 .text_color(p.text)
                 .child(current_font_label)
-                .child(
-                    div()
-                        .text_color(p.text_subtle)
-                        .child(if app.display.font_dropdown_open { "▲" } else { "▼" }),
-                )
+                .child(svg_icon(
+                    if app.display.font_dropdown_open {
+                        icons::CHEVRON_UP
+                    } else {
+                        icons::CHEVRON_DOWN
+                    },
+                    13.,
+                    p.text_subtle,
+                ))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.display.font_dropdown_open = !this.display.font_dropdown_open;
                     cx.notify();

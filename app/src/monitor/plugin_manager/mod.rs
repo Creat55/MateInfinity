@@ -22,8 +22,7 @@ pub mod plugin_handle;
 mod hotplug;
 
 pub use hotplug::{
-    clipboard_event_of, clipboard_if_live, is_plugin_live, keyboard_hook_of, keyboard_if_live, paint_v3_if_live,
-    PluginLoadState,
+    clipboard_if_live, keyboard_if_live, paint_v3_if_live, PluginLoadState,
 };
 
 use indexmap::IndexMap;
@@ -130,16 +129,6 @@ impl PluginManager {
     /// 设置界面只依赖快照，因此插件被卸载后仍然能正常列出名称、指标与开关。
     pub fn plugin_infos(&self) -> Vec<SafePluginInfo> {
         self.entries.iter().map(|e| e.snapshot()).collect()
-    }
-
-    /// 返回所有插件 id（含已卸载插件），用于配置遍历。
-    pub fn plugin_ids(&self) -> Vec<String> {
-        self.entries.iter().map(|e| e.id.clone()).collect()
-    }
-
-    /// 查某个插件的 ABI 版本（快照，卸载后仍可读）。
-    pub fn abi_version_of(&self, plugin_id: &str) -> Option<u32> {
-        self.entries.iter().find(|e| e.id == plugin_id).map(|e| e.snapshot().abi_version)
     }
 
     /// 查某个插件的网格声明（加载时记录，卸载后仍可读；首帧占位用）。

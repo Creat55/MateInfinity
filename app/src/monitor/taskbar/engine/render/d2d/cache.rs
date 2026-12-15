@@ -130,7 +130,6 @@ pub struct LayoutParams {
     pub gap_y: i32,
     pub label_w: i32,
     pub label_gap: i32,
-    pub font_h: i32,
 }
 
 /// 影响排版参数的输入签名。这些字段不变时 LayoutParams 不变。
@@ -187,7 +186,7 @@ impl CachedParams {
         let max_cell_h = (height - gap_y).max(1) / 2;
         let cell_h = configured_h.min(max_cell_h).max(font_h + 2);
 
-        let params = LayoutParams { cell_w, cell_h, gap_x, gap_y, label_w, label_gap, font_h };
+        let params = LayoutParams { cell_w, cell_h, gap_x, gap_y, label_w, label_gap };
         self.sig = Some(sig);
         self.params = Some(params);
         params

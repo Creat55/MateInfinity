@@ -11,6 +11,7 @@ use gpui::{
 };
 use gpui_ce_elements::editable_text::{text_input, EditableTextState};
 
+use super::icons::{self, svg_icon};
 use super::theme::Palette;
 
 /// 通用卡片容器。
@@ -115,37 +116,34 @@ pub fn secondary_button(
     }
 }
 
-/// 紧凑图标/文字小按钮（用于 ↑/↓ 排序、-/+ 步进等）。
-pub fn small_button(
+/// 紧凑图标小按钮（用于 ↑/↓ 排序、-/+ 步进等，使用矢量 SVG 图标）。
+pub fn small_icon_button(
     id: impl Into<ElementId>,
-    label: impl Into<SharedString>,
+    icon_data: &'static [u8],
     enabled: bool,
     p: &Palette,
 ) -> Stateful<Div> {
+    let fg = if enabled { p.text } else { p.text_subtle };
     let base = div()
         .id(id)
         .h(px(26.))
         .min_w(px(26.))
         .px_2()
         .rounded(px(5.))
-        .text_xs()
         .border_1()
         .flex()
         .items_center()
         .justify_center()
-        .child(label.into());
+        .child(svg_icon(icon_data, 13., fg));
 
     if enabled {
         let hover_bg = p.surface_hover;
         base.bg(p.surface)
             .border_color(p.border_strong)
-            .text_color(p.text)
             .cursor_pointer()
             .hover(move |s| s.bg(hover_bg))
     } else {
-        base.bg(p.surface_muted)
-            .border_color(p.border)
-            .text_color(p.text_subtle)
+        base.bg(p.surface_muted).border_color(p.border)
     }
 }
 
@@ -196,13 +194,10 @@ pub fn checkbox_row(
             .size(px(16.))
             .rounded(px(4.))
             .bg(p.accent)
-            .text_color(p.accent_text)
-            .text_xs()
-            .font_weight(FontWeight::BOLD)
             .flex()
             .items_center()
             .justify_center()
-            .child("✓")
+            .child(svg_icon(icons::CHECK, 11., p.accent_text))
     } else {
         div()
             .size(px(16.))

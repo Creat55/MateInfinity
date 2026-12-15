@@ -201,15 +201,15 @@ pub struct Layout {
     pub placements: Vec<PlacedCell>,
     /// 当前页实际占用的列数。
     pub page_cols: usize,
-    /// 所有页中最大的列数（决定窗口宽度）。
-    pub max_page_cols: usize,
     /// 当前页索引（已夹到 [0, page_count-1]）。
     pub page_index: usize,
     /// 总页数。0 表示无内容（窗口应隐藏）。
     pub page_count: usize,
     /// 是否存在溢出（需要翻页）。true → 窗口两侧有箭头槽。
+    #[cfg(test)]
     pub overflow: bool,
     /// 本页不参与渲染的 tile 索引。
+    #[cfg(test)]
     pub hidden_tiles: Vec<usize>,
     /// 本页参与渲染的 tile 索引（升序）。
     pub visible_tile_indices: Vec<usize>,
@@ -221,14 +221,15 @@ pub struct Layout {
 
 impl Layout {
     /// 空布局（无内容，窗口应隐藏）。
-    fn empty(tiles_len: usize, overflow: bool) -> Self {
+    fn empty(tiles_len: usize, _overflow: bool) -> Self {
         Self {
             placements: vec![PlacedCell { col: 0, row: 0, suppressed: false }; tiles_len],
             page_cols: 0,
-            max_page_cols: 0,
             page_index: 0,
             page_count: 0,
-            overflow,
+            #[cfg(test)]
+            overflow: _overflow,
+            #[cfg(test)]
             hidden_tiles: (0..tiles_len).collect(),
             visible_tile_indices: Vec::new(),
             window_width: 0,
@@ -354,7 +355,6 @@ pub fn layout(tiles: &[Tile], params: &PagingParams) -> Layout {
     if page_count == 0 {
         let result = Layout {
             window_width,
-            overflow,
             ..Layout::empty(tiles.len(), overflow)
         };
         update_cache(&mut cache, tiles, params, &result);
@@ -415,22 +415,23 @@ pub fn layout(tiles: &[Tile], params: &PagingParams) -> Layout {
     visible_tile_indices.sort_unstable();
     visible_tile_indices.dedup();
 
-    let visible_set: Vec<bool> = {
+    #[cfg(test)]
+    let hidden_tiles: Vec<usize> = {
         let mut set = vec![false; tiles.len()];
         for &i in &visible_tile_indices {
             set[i] = true;
         }
-        set
+        (0..tiles.len()).filter(|&i| !set[i]).collect()
     };
-    let hidden_tiles: Vec<usize> = (0..tiles.len()).filter(|&i| !visible_set[i]).collect();
 
     let result = Layout {
         placements,
         page_cols: page_cols_vec[page_index],
-        max_page_cols,
         page_index,
         page_count,
+        #[cfg(test)]
         overflow,
+        #[cfg(test)]
         hidden_tiles,
         visible_tile_indices,
         window_width,

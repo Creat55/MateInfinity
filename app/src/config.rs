@@ -94,35 +94,6 @@ impl Default for DisplayState {
     }
 }
 
-impl DisplayState {
-    /// 将 "#RRGGBB" 转为 Win32 COLORREF（0x00BBGGRR）
-    pub fn hex_to_colorref(hex: &str) -> u32 {
-        let hex = hex.trim_start_matches('#');
-        match u32::from_str_radix(hex, 16) {
-            Ok(c) => {
-                let r = (c >> 16) & 0xFF;
-                let g = (c >> 8) & 0xFF;
-                let b = c & 0xFF;
-                (b << 16) | (g << 8) | r
-            }
-            Err(_) => 0x00FFFFFF,
-        }
-    }
-
-    pub fn text_colorref(&self) -> u32 {
-        Self::hex_to_colorref(&self.text_color)
-    }
-    pub fn label_colorref(&self) -> u32 {
-        Self::hex_to_colorref(&self.label_color)
-    }
-    pub fn warn_colorref(&self) -> u32 {
-        Self::hex_to_colorref(&self.warn_color)
-    }
-    pub fn danger_colorref(&self) -> u32 {
-        Self::hex_to_colorref(&self.danger_color)
-    }
-}
-
 #[derive(Debug, Serialize, Deserialize, Clone, Default)]
 pub struct MetricEnabledState {
     /// metric 开关 + 渲染顺序（IndexMap 插入顺序即从左到右渲染顺序）。

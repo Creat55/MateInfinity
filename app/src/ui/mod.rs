@@ -12,6 +12,7 @@
 
 mod about;
 mod display;
+mod icons;
 mod metrics;
 mod plugins;
 mod theme;
@@ -39,6 +40,7 @@ use crate::t;
 
 use about::{render_about_page, render_licenses_modal, AboutPage};
 use display::{render_display_page, DisplayPage};
+use icons::svg_icon;
 use metrics::{render_metrics_page, MetricsPage};
 use plugins::{render_plugins_page, PluginsPage};
 use theme::{Palette, ThemeMode};
@@ -161,16 +163,17 @@ impl SettingsApp {
 
     fn render_sidebar(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
         let nav_items = [
-            (NavPage::Metrics, "⊞", t!("menu.metrics")),
-            (NavPage::Plugins, "⚙", t!("menu.plugins")),
-            (NavPage::Display, "▭", t!("menu.display")),
-            (NavPage::About, "ⓘ", t!("menu.about")),
+            (NavPage::Metrics, icons::METRICS, t!("menu.metrics")),
+            (NavPage::Plugins, icons::PLUGINS, t!("menu.plugins")),
+            (NavPage::Display, icons::DISPLAY, t!("menu.display")),
+            (NavPage::About, icons::ABOUT, t!("menu.about")),
         ];
 
         let mut nav_list = div().flex_1().flex().flex_col().gap_1().p_2();
-        for (page, icon, label) in nav_items {
+        for (page, icon_data, label) in nav_items {
             let active = self.active_page == page;
             let hover_bg = p.surface_hover;
+            let fg = if active { p.accent } else { p.text };
             nav_list = nav_list.child(
                 div()
                     .id(("nav-item", page as usize))
@@ -188,9 +191,9 @@ impl SettingsApp {
                         FontWeight::NORMAL
                     })
                     .bg(if active { p.accent_soft } else { p.sidebar_bg })
-                    .text_color(if active { p.accent } else { p.text })
+                    .text_color(fg)
                     .when(!active, |d| d.hover(move |s| s.bg(hover_bg)))
-                    .child(div().w(px(18.)).child(icon))
+                    .child(svg_icon(icon_data, 16., fg))
                     .child(label)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.active_page = page;
@@ -210,9 +213,9 @@ impl SettingsApp {
             );
         }
 
-        let theme_label = match self.theme_mode {
-            ThemeMode::Dark => format!("☾  {}", t!("theme.dark")),
-            ThemeMode::Light => format!("☀  {}", t!("theme.light")),
+        let (theme_icon, theme_label) = match self.theme_mode {
+            ThemeMode::Dark => (icons::MOON, t!("theme.dark")),
+            ThemeMode::Light => (icons::SUN, t!("theme.light")),
         };
         let hover_bg = p.surface_hover;
 
@@ -256,8 +259,10 @@ impl SettingsApp {
                             .flex()
                             .items_center()
                             .justify_center()
+                            .gap_2()
                             .text_sm()
                             .text_color(p.text)
+                            .child(svg_icon(theme_icon, 15., p.text))
                             .child(theme_label)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.toggle_theme(cx);

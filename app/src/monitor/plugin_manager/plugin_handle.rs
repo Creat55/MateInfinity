@@ -40,8 +40,9 @@ use monitor_plugin_abi::{
     PluginInfo, PluginInfoSizeFn, PluginInfoV2, PluginInitFn, PluginShutdownFn, ABI_VERSION_V1, ABI_VERSION_V2,
 };
 use monitor_plugin_abi::v3::{
-    ClipboardEvent, HostApiV3, HostRenderApi, KeyEvent, PluginClipboardEventFn, PluginFetchV3Fn, PluginGetInfoV3Fn, PluginInfoV3, PluginInitV3Fn,
-    PluginKeyboardHookFn, PluginRenderFn, INPUT_CLIPBOARD, INPUT_KEYBOARD,
+    HostApiV3, HostRenderApi, PluginClipboardEventFn, PluginFetchV3Fn, PluginGetInfoV3Fn,
+    PluginInfoV3, PluginInitV3Fn, PluginKeyboardHookFn, PluginRenderFn, INPUT_CLIPBOARD,
+    INPUT_KEYBOARD,
 };
 use monitor_plugin_abi::ABI_VERSION_V3;
 
@@ -99,13 +100,6 @@ pub trait PluginHandle: Send + Sync {
     /// info
     fn info(&self) -> &SafePluginInfo;
 
-    /// metrics_info 默认实现
-    fn metrics_info(&self) -> &Vec<SafeMetricInfo> {
-        &self.info().metrics
-    }
-
-    fn abi_version(&self) -> u32;
-
     /// 设置 metric 位掩码（前端修改开关后由 PluginManager 调用）
     fn set_mask(&self, mask: u32);
 
@@ -137,26 +131,6 @@ pub trait PluginHandle: Send + Sync {
         false
     }
 
-    /// v3 键盘事件回调。返回 true=拦截。v1/v2 返回 false。
-    fn keyboard_hook(&self, _event: &KeyEvent) -> bool {
-        false
-    }
-
-    /// v3 剪贴板事件回调。v1/v2 无操作。
-    fn clipboard_event(&self, _event: &ClipboardEvent) {}
-
-    // ---- v3 函数指针导出（供宿主全局钩子/监听器直接调用，跳过 vtable）----
-
-    /// v3 键盘钩子函数指针。v1/v2 / 未声明 INPUT_KEYBOARD 的 v3 返回 None。
-    fn keyboard_hook_fn_ptr(&self) -> Option<PluginKeyboardHookFn> {
-        None
-    }
-
-    /// v3 剪贴板回调函数指针。v1/v2 / 未声明 INPUT_CLIPBOARD 的 v3 返回 None。
-    fn clipboard_event_fn_ptr(&self) -> Option<PluginClipboardEventFn> {
-        None
-    }
-
     // ---- 原始导出函数指针（不受开关掩码影响，供热插拔的调用表注册）----
     //
     //  上面的 *_fn_ptr 会按掩码过滤（mask==0 视为停用）。热插拔注册 LIVE 调用表时
@@ -179,9 +153,6 @@ pub trait PluginHandle: Send + Sync {
     }
 
     // ---- 失败隔离状态（宿主侧）----
-
-    /// 插件是否已被宿主判定失败。失败后宿主不再调用其任何导出函数。
-    fn is_failed(&self) -> bool;
 
     /// 取走待上报的失败原因（取走即清空）。
     fn take_failure_report(&self) -> Option<String>;
@@ -324,10 +295,6 @@ impl PluginHandle for PluginHandleV1 {
         &self.info
     }
 
-    fn abi_version(&self) -> u32 {
-        ABI_VERSION_V1
-    }
-
     fn set_mask(&self, mask: u32) {
         self.mask.store(mask, Ordering::Relaxed);
     }
@@ -379,10 +346,6 @@ impl PluginHandle for PluginHandleV1 {
 
     fn push_config(&self, _key: &str, _value: &str) -> bool {
         false
-    }
-
-    fn is_failed(&self) -> bool {
-        self.fault.is_failed()
     }
 
     fn take_failure_report(&self) -> Option<String> {
@@ -438,10 +401,6 @@ impl PluginHandle for PluginHandleV2 {
 
     fn info(&self) -> &SafePluginInfo {
         &self.info
-    }
-
-    fn abi_version(&self) -> u32 {
-        ABI_VERSION_V2
     }
 
     fn set_mask(&self, mask: u32) {
@@ -505,20 +464,8 @@ impl PluginHandle for PluginHandleV2 {
         self.input_mask
     }
 
-    fn keyboard_hook_fn_ptr(&self) -> Option<PluginKeyboardHookFn> {
-        // mask==0 = 插件整体被关闭：不提供钩子指针，杜绝后台仍生效（接受输入）。
-        if self.mask.load(Ordering::Relaxed) == 0 || self.fault.is_failed() {
-            return None;
-        }
-        self.keyboard_hook_fn
-    }
-
     fn raw_keyboard_hook_fn(&self) -> Option<PluginKeyboardHookFn> {
         self.keyboard_hook_fn
-    }
-
-    fn is_failed(&self) -> bool {
-        self.fault.is_failed()
     }
 
     fn take_failure_report(&self) -> Option<String> {
@@ -586,10 +533,6 @@ impl PluginHandle for PluginHandleV3 {
 
     fn info(&self) -> &SafePluginInfo {
         &self.info
-    }
-
-    fn abi_version(&self) -> u32 {
-        ABI_VERSION_V3
     }
 
     fn set_mask(&self, mask: u32) {
@@ -674,42 +617,6 @@ impl PluginHandle for PluginHandleV3 {
         self.input_mask
     }
 
-    fn keyboard_hook(&self, event: &KeyEvent) -> bool {
-        // mask==0 = 插件被关闭：不再消费输入事件，后台一律不生效。
-        if self.mask.load(Ordering::Relaxed) == 0 || self.fault.is_failed() {
-            return false;
-        }
-        let fn_ptr = match self.keyboard_hook_fn {
-            Some(f) => f,
-            None => return false,
-        };
-        unsafe { fn_ptr(event as *const KeyEvent) }
-    }
-
-    fn clipboard_event(&self, event: &ClipboardEvent) {
-        // mask==0 = 插件被关闭：忽略剪贴板变更，后台不采集。
-        if self.mask.load(Ordering::Relaxed) == 0 || self.fault.is_failed() {
-            return;
-        }
-        if let Some(fn_ptr) = self.clipboard_event_fn {
-            unsafe { fn_ptr(event as *const ClipboardEvent) };
-        }
-    }
-
-    fn keyboard_hook_fn_ptr(&self) -> Option<PluginKeyboardHookFn> {
-        if self.mask.load(Ordering::Relaxed) == 0 || self.fault.is_failed() {
-            return None;
-        }
-        self.keyboard_hook_fn
-    }
-
-    fn clipboard_event_fn_ptr(&self) -> Option<PluginClipboardEventFn> {
-        if self.mask.load(Ordering::Relaxed) == 0 || self.fault.is_failed() {
-            return None;
-        }
-        self.clipboard_event_fn
-    }
-
     fn raw_render_fn(&self) -> Option<PluginRenderFn> {
         Some(self.render_fn)
     }
@@ -720,10 +627,6 @@ impl PluginHandle for PluginHandleV3 {
 
     fn raw_clipboard_event_fn(&self) -> Option<PluginClipboardEventFn> {
         self.clipboard_event_fn
-    }
-
-    fn is_failed(&self) -> bool {
-        self.fault.is_failed()
     }
 
     fn take_failure_report(&self) -> Option<String> {

@@ -244,10 +244,6 @@ impl PluginEntry {
         self.generation.fetch_add(1, Ordering::AcqRel) + 1
     }
 
-    fn last_error(&self) -> Option<String> {
-        self.last_error.lock().unwrap_or_else(|e| e.into_inner()).clone()
-    }
-
     fn set_last_error(&self, msg: Option<String>) {
         *self.last_error.lock().unwrap_or_else(|e| e.into_inner()) = msg;
     }
@@ -289,11 +285,6 @@ pub(super) fn live_install(id: &str, handle: &dyn PluginHandle) {
 pub(super) fn live_remove(id: &str) {
     let mut map = live().write().unwrap_or_else(|e| e.into_inner());
     map.remove(id);
-}
-
-/// 插件当前是否处于"已加载且可调用"状态。
-pub fn is_plugin_live(id: &str) -> bool {
-    live().read().unwrap_or_else(|e| e.into_inner()).contains_key(id)
 }
 
 /// 取某插件的键盘钩子指针（未加载返回 None）。
@@ -618,11 +609,6 @@ impl PluginManager {
 
     fn entry_by_id(&self, id: &str) -> Option<&Arc<PluginEntry>> {
         self.entries.iter().find(|e| e.id == id)
-    }
-
-    /// 供排障：某插件的最近一次失败原因。
-    pub fn last_error_of(&self, plugin_id: &str) -> Option<String> {
-        self.entry_by_id(plugin_id).and_then(|e| e.last_error())
     }
 }
 

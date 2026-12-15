@@ -18,8 +18,11 @@ use crate::ipc::SettingsClient;
 use crate::monitor::plugin_manager::plugin_handle::SafePluginInfo;
 use crate::t;
 
+use super::icons;
 use super::theme::Palette;
-use super::widgets::{card, card_header, checkbox_row, pill_tag, primary_button, secondary_button, small_button};
+use super::widgets::{
+    card, card_header, checkbox_row, pill_tag, primary_button, secondary_button, small_icon_button,
+};
 use super::{SettingsApp, ToastKind};
 
 pub struct MetricsPage {
@@ -421,20 +424,18 @@ pub fn render_metrics_page(
                             .items_center()
                             .gap_1()
                             .child(
-                                small_button(("ord-up", idx), "↑", can_up, p).on_click(
-                                    cx.listener(move |this, _, _, cx| {
+                                small_icon_button(("ord-up", idx), icons::ARROW_UP, can_up, p)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
                                         this.metrics.move_enabled(&up_key, -1);
                                         cx.notify();
-                                    }),
-                                ),
+                                    })),
                             )
                             .child(
-                                small_button(("ord-dn", idx), "↓", can_down, p).on_click(
-                                    cx.listener(move |this, _, _, cx| {
+                                small_icon_button(("ord-dn", idx), icons::ARROW_DOWN, can_down, p)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
                                         this.metrics.move_enabled(&down_key, 1);
                                         cx.notify();
-                                    }),
-                                ),
+                                    })),
                             ),
                     ),
             );

@@ -41,24 +41,6 @@ impl PixelRect {
     }
 }
 
-/// 颜色（sRGB，0-255），由 DisplayState 的 hex 解析而来。
-#[derive(Debug, Clone, Copy)]
-pub struct Color {
-    pub r: u8,
-    pub g: u8,
-    pub b: u8,
-    pub a: u8,
-}
-
-impl Color {
-    pub const fn rgb(r: u8, g: u8, b: u8) -> Self {
-        Self { r, g, b, a: 255 }
-    }
-    pub const fn transparent() -> Self {
-        Self { r: 0, g: 0, b: 0, a: 0 }
-    }
-}
-
 /// 文本对齐方式。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Align {
@@ -118,15 +100,6 @@ impl Tile {
     pub fn with_key(mut self, key: impl Into<String>) -> Self {
         self.key = key.into();
         self
-    }
-
-    /// 该 Tile 的告警 level（用于颜色分级）。v3 Custom 返回 0。
-    pub fn level(&self) -> u32 {
-        match &self.content {
-            TileContent::V1Text { level, .. } => *level,
-            TileContent::V2Text { level, .. } => *level,
-            TileContent::V3Custom { .. } => 0,
-        }
     }
 }
 

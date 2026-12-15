@@ -25,6 +25,7 @@ use crate::sensor_service::{self, ServiceStatus};
 use crate::state::AppInfo;
 use crate::t;
 
+use super::icons::{self, svg_icon};
 use super::theme::Palette;
 use super::widgets::{card, card_header, pill_tag, primary_button, secondary_button, toggle_switch};
 use super::{SettingsApp, ToastKind};
@@ -282,11 +283,15 @@ pub fn render_about_page(
                         .text_xs()
                         .text_color(p.text)
                         .child(locale_native_name(&about.current_locale))
-                        .child(
-                            div()
-                                .text_color(p.text_subtle)
-                                .child(if about.lang_dropdown_open { "▲" } else { "▼" }),
-                        )
+                        .child(svg_icon(
+                            if about.lang_dropdown_open {
+                                icons::CHEVRON_UP
+                            } else {
+                                icons::CHEVRON_DOWN
+                            },
+                            13.,
+                            p.text_subtle,
+                        ))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.about.lang_dropdown_open = !this.about.lang_dropdown_open;
                             cx.notify();
