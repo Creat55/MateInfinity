@@ -43,7 +43,7 @@
     "licenses_permissive_section": "其他依赖",
     "language_title": "界面语言",
     "language_desc": "切换界面显示语言（首次启动默认使用系统语言）",
-    "footer": "使用 Tauri · Rust · Vue 构建"
+    "footer": "使用 GPUI · Rust 构建"
   },
   "display": {
     "title": "窗口调整",

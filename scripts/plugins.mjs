@@ -26,7 +26,7 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = resolve(fileURLToPath(new URL('.', import.meta.url)), '..')
-const RESOURCES_DIR = join(ROOT, 'src-tauri', 'resources')
+const RESOURCES_DIR = join(ROOT, 'app', 'resources')
 const MANIFEST_NAME = 'plugins.json'
 const PROFILES = ['debug', 'release']
 /** 构建产物扩展名白名单：只按扩展名识别 DLL，不按命名约定过滤（清单即权威）。 */

@@ -43,7 +43,7 @@
     "licenses_permissive_section": "Other Dependencies",
     "language_title": "Language",
     "language_desc": "Switch UI language (defaults to system language on first launch)",
-    "footer": "Built with Tauri · Rust · Vue"
+    "footer": "Built with GPUI · Rust"
   },
   "display": {
     "title": "Display",

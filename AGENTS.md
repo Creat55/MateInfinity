@@ -2,16 +2,15 @@
 
 ## 项目定位
 
-MateX（产品名 MateInfinity / 品牌名 Mate∞）：Tauri 2 + Rust + Vue 3 的 Windows 桌面任务栏监控工具。
-Rust 侧负责 Win32 任务栏窗口、D2D 渲染、插件宿主与配置持久化；Vue 侧负责设置界面。
+MateX（产品名 MateInfinity / 品牌名 Mate∞）：纯 Rust + GPUI（社区版 `gpui-ce`）的 Windows 桌面任务栏监控工具。
+`app/` 负责 Win32 任务栏子窗口、D2D 渲染、原生系统托盘、插件宿主、统一 Rust i18n、配置持久化与 GPUI 设置界面。
 `monitor_plugin_abi` 是宿主与插件共用的 ABI crate，插件以 DLL 形式在运行时加载。
 
 ## 构建与验证
 
-- Rust：在 `src-tauri` 目录执行 `cargo check`（验证通过的最低标准）。
-- 前端：仓库根目录执行 `pnpm build`（需要已有 `node_modules`，不自动安装依赖）。
-- 插件 DLL：`build.rs` 会把 `target/{debug,release}` 下的插件 DLL 复制到
-  `src-tauri/resources`，`resources/lang` 由根目录 `lang/` 同步生成，均属构建产物。
+- 主程序：仓库根目录执行 `cargo check -p mateinfinity` / `cargo test --workspace`（验证通过的最低标准）。
+- 插件构建与同步：`node scripts/plugins.mjs build <debug|release>`（将插件 DLL 与清单同步到 `app/resources`）。
+- 资源同步：`app/build.rs` 负责把根目录 `lang/` 同步到 `app/resources/lang`、嵌入 Windows 清单与应用图标，并在需要时兜底复制插件 DLL，均属构建产物。
 - 验证只做必要范围，不为了让检查通过而放宽 lint/警告。
 
 ## 代码约定

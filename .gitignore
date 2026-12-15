@@ -25,17 +25,16 @@ dist-ssr/
 *.dSYM
 *.rlib
 *.rmeta
-/src-tauri/Cargo.lock
+/app/Cargo.lock
 
-# Tauri 特定产物
-/src-tauri/target/
-/src-tauri/gen/schemas
-/src-tauri/.cargo-ok
-/src-tauri/.config/
-/src-tauri/resources/*.dll
-/src-tauri/resources/*.so
-/src-tauri/resources/*.dylib
-/src-tauri/resources/lang/
+# 应用构建产物
+/app/target/
+/app/.cargo-ok
+/app/.config/
+/app/resources/*.dll
+/app/resources/*.so
+/app/resources/*.dylib
+/app/resources/lang/
 
 # .NET 构建输出（librehw_plugin 等工具的中间产物目录）
 /bin/
