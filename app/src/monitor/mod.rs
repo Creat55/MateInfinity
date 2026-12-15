@@ -145,8 +145,9 @@ unsafe fn client_hit(state: &AppState, bar_hwnd: HWND, lparam: LPARAM) -> bool {
     point_in_client(bar_hwnd, (lparam.0 as i16) as i32, ((lparam.0 >> 16) as i16) as i32)
 }
 
-/// 隐藏子窗口并开启跨线程穿透，避免隐形区域吞掉任务栏点击。
+/// 隐藏子窗口、开启跨线程穿透，并归还经典任务栏可能借用的按钮区宽度。
 unsafe fn hide_bar(state: &mut AppState) {
+    state.geometry.restore_classic();
     if let Some(bar) = state.bar_hwnd {
         if IsWindow(bar).as_bool() {
             taskbar::set_click_through(bar, true);
@@ -157,8 +158,9 @@ unsafe fn hide_bar(state: &mut AppState) {
     }
 }
 
-/// 销毁旧 BarWindow（若仍存活）并清空挂载状态。
+/// 销毁旧 BarWindow（若仍存活）、彻底归还经典任务栏空间并清空挂载状态。
 unsafe fn detach_bar(state: &mut AppState) {
+    state.geometry.clear_classic();
     if let Some(bar) = state.bar_hwnd.take() {
         if IsWindow(bar).as_bool() {
             let _ = DestroyWindow(bar);
@@ -213,6 +215,9 @@ unsafe fn ensure_attached(state: &mut AppState, taskbar_hwnd: HWND) -> Option<HW
     state.attached_host = Some(taskbar_hwnd);
     state.renderer.set_hwnd(bar);
     state.geometry.invalidate_cache();
+    if let Some(ref watcher) = state.parts_watcher {
+        watcher.set_target_host(taskbar_hwnd);
+    }
 
     if trace::enabled() {
         trace::log_change(
@@ -473,31 +478,42 @@ unsafe fn plan_and_render(
         return;
     }
 
-    // 3. 上屏之后：更新自动隐藏穿透状态 + 仅在需要时置顶同级并显示
+    // 3. 上屏之后：更新自动隐藏穿透状态 + 同级置顶与坐标尺寸双保险
+    let expected = plan
+        .map(|p| (p.client_x, p.client_y, p.width as i32, p.height as i32))
+        .or_else(|| {
+            state
+                .geometry
+                .last_client_rect()
+                .map(|r| (r.left, r.top, r.right - r.left, r.bottom - r.top))
+        });
     let tucked = taskbar::is_taskbar_tucked(host, &taskbar_rect);
     taskbar::set_click_through(bar_hwnd, tucked || !state.has_content);
-    taskbar::ensure_bar_topmost_sibling(host, bar_hwnd);
+    taskbar::ensure_bar_placed(host, bar_hwnd, expected);
 }
 
-/// 500ms 看门狗快路径：任务栏未替换、位置/DPI 未变化时仅确认同级 Z 序与自动隐藏穿透，
-/// 零 UIA、零 D2D、零 UpdateLayeredWindow；仅当发现异常（Explorer 重启、分辨率/DPI 变动、
-/// 尚未挂载）时才触发一次完整 reposition_and_render。
+/// 500ms 看门狗快路径：任务栏未替换、位置/DPI 未变化且非副屏离线回退时，仅确认同级 Z 序与
+/// 自动隐藏穿透（零 UIA、零 D2D、零 UpdateLayeredWindow）；发现宿主切换、副屏恢复、
+/// 分辨率/DPI 变动或尚未挂载时，触发完整 reposition_and_render。
 unsafe fn watchdog_tick(state: &mut AppState) {
     if !state.monitor_visible {
         hide_bar(state);
         return;
     }
 
-    let Some((taskbar_hwnd, taskbar_rect)) = taskbar::find_taskbar_and_rect() else {
-        // Explorer 正在重启中，Shell_TrayWnd 暂不存在
+    let Some(target) = taskbar::find_taskbar_for_monitor(&state.geometry.params().target_monitor) else {
+        // Explorer 正在重启中，任务栏暂不存在
         if state.bar_hwnd.is_some() {
             detach_bar(state);
         }
         return;
     };
+    let taskbar_hwnd = target.hwnd;
+    let taskbar_rect = target.rect;
 
     let host_ok = state.attached_host == Some(taskbar_hwnd)
-        && state.bar_hwnd.is_some_and(|b| IsWindow(b).as_bool());
+        && state.bar_hwnd.is_some_and(|b| IsWindow(b).as_bool())
+        && target.is_fallback == state.geometry.is_fallback_host();
     let rect_same = state
         .geometry
         .last_taskbar_rect()
@@ -508,9 +524,13 @@ unsafe fn watchdog_tick(state: &mut AppState) {
     if host_ok && rect_same && dpi_same && state.last_paging.is_some() {
         if let Some(bar) = state.bar_hwnd {
             if state.has_content {
+                let expected = state
+                    .geometry
+                    .last_client_rect()
+                    .map(|r| (r.left, r.top, r.right - r.left, r.bottom - r.top));
                 let tucked = taskbar::is_taskbar_tucked(taskbar_hwnd, &taskbar_rect);
                 taskbar::set_click_through(bar, tucked);
-                taskbar::ensure_bar_topmost_sibling(taskbar_hwnd, bar);
+                taskbar::ensure_bar_placed(taskbar_hwnd, bar, expected);
             } else {
                 hide_bar(state);
             }
@@ -518,12 +538,13 @@ unsafe fn watchdog_tick(state: &mut AppState) {
         return;
     }
 
-    // 任务栏句柄变化 / 移动缩放 / DPI 变化 / 尚未完成首次挂载 → 执行一次完整重定位
+    // 任务栏句柄变化 / 副屏回归 / 移动缩放 / DPI 变化 / 尚未完成首次挂载 → 执行一次完整重定位
     if !host_ok {
         state.geometry.reset_for_new_host();
         state.last_paging = None;
         taskbar::invalidate_uia_cache();
         if let Some(ref watcher) = state.parts_watcher {
+            watcher.set_target_host(taskbar_hwnd);
             watcher.poke();
         }
     }
@@ -585,6 +606,7 @@ pub fn init_taskbar_monitor(ctx: Arc<AppContext>, pm: Arc<plugin_manager::Plugin
             cell_width: display_state.cell_width as i32,
             cell_gap_x: display_state.cell_gap_x as i32,
             position_mode: taskbar::PositionMode::from_str(&display_state.position_mode),
+            target_monitor: display_state.target_monitor.clone(),
         });
 
         // 构造初始占位 cells，供首帧排版使用
@@ -847,7 +869,7 @@ pub unsafe extern "system" fn control_window_proc(
         }
         WM_DISPLAYCHANGE => {
             trace::set_trigger("msg:display-change");
-            state.geometry.invalidate_cache();
+            state.geometry.on_settings_changed();
             state.last_paging = None;
             taskbar::invalidate_uia_cache();
             if let Some(ref watcher) = state.parts_watcher {
@@ -861,7 +883,7 @@ pub unsafe extern "system" fn control_window_proc(
             let _ = DefWindowProcW(hwnd, msg, wparam, lparam);
             trace::set_trigger("msg:settings-change");
             state.renderer.refresh_theme();
-            state.geometry.invalidate_cache();
+            state.geometry.on_settings_changed();
             state.last_paging = None;
             if let Some(ref watcher) = state.parts_watcher {
                 watcher.poke();
@@ -983,6 +1005,9 @@ pub unsafe extern "system" fn bar_window_proc(
             }
             LRESULT(0)
         }
+        // 显式吞掉双击与 WM_CONTEXTMENU：避免 DefWindowProcW 把它们冒泡给父窗口 Shell_TrayWnd，
+        // 触发 Windows 任务栏自身的右键菜单或双击交互。
+        WM_CONTEXTMENU | WM_LBUTTONDBLCLK | WM_RBUTTONDBLCLK => LRESULT(0),
         WM_MOUSEWHEEL => {
             if let Some((_, state)) = bar_owner_state(hwnd) {
                 if !state.monitor_visible || !state.has_content || state.last_page_count <= 1 {

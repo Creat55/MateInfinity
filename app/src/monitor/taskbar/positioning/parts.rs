@@ -1,25 +1,31 @@
 // =====================================================================
 //  taskbar/positioning/parts.rs
 //  ---------------------------------------------------------------------
-//  Win11 任务栏控件边界的后台异步探测线程（UIA + 注册表监听）。
+//  Win11 任务栏控件边界的后台异步探测线程（UIA RawView + 注册表监听）。
 //
-//  为什么必须放到后台线程：
-//    - 过去在 monitor UI 线程同步调 CUIAutomation（无超时）并在每次 WinEvent
-//      清空缓存重查，导致任务栏动画/高负载期间卡住渲染线程 10~50ms 并引发闪烁。
-//    - 本模块用独立线程持有 CUIAutomation8（IUIAutomation2，1000ms 超时），
-//      只查询 DesktopWindowContentBridge 子树并缓存 IUIAutomationElement 句柄；
-//      同时用 RegNotifyChangeKeyValue 监听 TaskbarAl / TaskbarDa 注册表变化。
-//    - 仅在边界或对齐状态【真正变化】时才 PostMessage(WM_TASKBAR_PARTS_CHANGED)
-//      唤醒 monitor 线程，彻底消灭全桌面 WinEvent 风暴与同步 UIA 阻塞。
+//  设计要点：
+//    1. 独立后台线程持有 CUIAutomation8（IUIAutomation2，1000ms 超时），
+//       通过 IUIAutomationCacheRequest + RawViewCondition 查 DesktopWindowContentBridge
+//       子树（Win11 的 TaskbarFrameRepeater 不在默认 ControlView 中）；
+//    2. 仅以 DesktopWindowContentBridge 是否存在作为原生 Win11 分水岭——
+//       原生 Win11 仍保留了遗留的 ReBarWindow32/MSTaskSwWClass 子窗，绝不能被其误导而跳过 UIA；
+//    3. 通过 RawViewWalker 剔除 TaskbarFrameRepeater 内部的 WidgetsButton，
+//       准确区分应用图标簇与小组件按钮；
+//    4. 同步通过 RegNotifyChangeKeyValue 监听 TaskbarAl / TaskbarDa 注册表变化，
+//       并联合组策略 AllowNewsAndInterests 与 WebExperience 包存在性判断小组件开关；
+//    5. 支持主屏 Shell_TrayWnd 与副屏 Shell_SecondaryTrayWnd（由宿主通过 set_target_host 更新），
+//       仅在快照真正变化时 PostMessage(WM_TASKBAR_PARTS_CHANGED)。
 // =====================================================================
 
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
 
-use windows::core::{w, BSTR, VARIANT};
+use windows::core::{w, BSTR, PCWSTR, VARIANT};
 use windows::Win32::Foundation::*;
-use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
+use windows::Win32::System::Com::{
+    CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
+};
 use windows::Win32::System::Registry::*;
 use windows::Win32::System::Threading::{CreateEventW, SetEvent, WaitForMultipleObjects};
 use windows::Win32::UI::Accessibility::{
@@ -41,20 +47,22 @@ const RESEARCH_EVERY_TICKS: u32 = 30;
 /// Win11 任务栏控件的屏幕坐标快照。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TaskbarParts {
-    /// Start / Search / TaskbarFrameRepeater 中最左端元素的左沿（屏幕坐标）。
+    /// Start / Search / TaskbarFrameRepeater（剔除 Widgets 后）中最左端元素的左沿（屏幕坐标）。
     pub icons_left: Option<i32>,
-    /// 应用图标区右沿（优先 TaskbarFrameRepeater.right，回退 TaskbarFrame.right）。
+    /// 应用图标区右沿（剔除 Widgets 后的 TaskbarFrameRepeater.right，回退 TaskbarFrame.right）。
     pub icons_right: Option<i32>,
     /// 图标条顶边（屏幕坐标）。
     pub frame_top: i32,
     /// 图标条底边（屏幕坐标）。
     pub frame_bottom: i32,
-    /// 左侧 Widgets 按钮右沿（屏幕坐标，用于在 Icons 模式下让开小组件入口）。
-    pub widgets_right: Option<i32>,
+    /// Widgets 按钮屏幕矩形（居中时在任务栏最左，左对齐时在托盘左侧）。
+    pub widgets_rect: Option<RECT>,
     /// 系统托盘区左沿（来自 UIA SystemTrayIcon / NotifyItemIcon）。
     pub tray_left: Option<i32>,
     /// 注册表 TaskbarAl：Some(true)=居中，Some(false)=左对齐。
     pub centered: Option<bool>,
+    /// 系统设置 + 组策略 + 包安装综合判定：主任务栏是否开启了小组件按钮。
+    pub widgets_enabled: bool,
 }
 
 impl TaskbarParts {
@@ -130,6 +138,7 @@ impl Drop for SyncEvent {
 pub struct PartsWatcher {
     stop: Arc<AtomicBool>,
     research: Arc<AtomicBool>,
+    target_host: Arc<AtomicIsize>,
     wake_event: Arc<SyncEvent>,
     join: Option<JoinHandle<()>>,
 }
@@ -140,23 +149,36 @@ impl PartsWatcher {
         let wake_event = Arc::new(SyncEvent::new(false)?);
         let stop = Arc::new(AtomicBool::new(false));
         let research = Arc::new(AtomicBool::new(true));
+        let target_host = Arc::new(AtomicIsize::new(0));
 
         let notify_raw = notify_hwnd.0;
         let stop_bg = stop.clone();
         let research_bg = research.clone();
+        let target_bg = target_host.clone();
         let wake_bg = wake_event.clone();
 
         let handle = std::thread::Builder::new()
             .name("mate-taskbar-parts".to_string())
-            .spawn(move || worker_main(HWND(notify_raw), stop_bg, research_bg, wake_bg))
+            .spawn(move || worker_main(HWND(notify_raw), stop_bg, research_bg, target_bg, wake_bg))
             .ok()?;
 
         Some(Self {
             stop,
             research,
+            target_host,
             wake_event,
             join: Some(handle),
         })
+    }
+
+    /// 指定当前监控的目标任务栏句柄（主屏 Shell_TrayWnd 或副屏 Shell_SecondaryTrayWnd）。
+    /// 句柄变化时立即唤醒后台线程重新搜索。
+    pub fn set_target_host(&self, host: HWND) {
+        let prev = self.target_host.swap(host.0, Ordering::AcqRel);
+        if prev != host.0 {
+            self.research.store(true, Ordering::Release);
+            self.wake_event.signal();
+        }
     }
 
     /// 主动唤醒后台线程立即重新搜索元素并探测（用于 TaskbarCreated / DISPLAYCHANGE / SETTINGCHANGE）。
@@ -284,6 +306,7 @@ fn worker_main(
     notify_hwnd: HWND,
     stop: Arc<AtomicBool>,
     research: Arc<AtomicBool>,
+    target_host: Arc<AtomicIsize>,
     wake_event: Arc<SyncEvent>,
 ) {
     unsafe {
@@ -316,24 +339,31 @@ fn worker_main(
             let force_research = research.swap(false, Ordering::AcqRel) || ticks % RESEARCH_EVERY_TICKS == 0;
             ticks = ticks.wrapping_add(1);
 
-            let taskbar_hwnd = FindWindowW(w!("Shell_TrayWnd"), None);
+            let desired = HWND(target_host.load(Ordering::Acquire));
+            let taskbar_hwnd = if desired.0 != 0 && IsWindow(desired).as_bool() {
+                desired
+            } else {
+                FindWindowW(w!("Shell_TrayWnd"), None)
+            };
+
             if taskbar_hwnd.0 != 0 {
-                // 仅在 Win11 现代任务栏（存在 DesktopWindowContentBridge 且无经典 MSTaskSwWClass）
-                // 或需要注册表对齐状态时走 UIA；经典任务栏直接跳过 UIA 遍历以保持零开销。
-                let has_classic = has_classic_tasklist(taskbar_hwnd);
+                // 关键分水岭：仅以 DesktopWindowContentBridge 是否存在判定原生 Win11 任务栏！
+                // 原生 Win11 仍保留了遗留的 ReBarWindow32/MSTaskSwWClass，不可用它们跳过 UIA。
+                let bridge = find_content_bridge(taskbar_hwnd);
                 let mut parts = TaskbarParts {
                     centered: read_taskbar_al_registry().map(|v| v != 0),
+                    widgets_enabled: widgets_shown(),
                     ..Default::default()
                 };
 
-                if !has_classic {
+                if bridge.0 != 0 {
                     if let Some(ref u) = uia {
-                        if let Some(uia_parts) = probe_win11_uia(u, taskbar_hwnd, &mut cache, force_research) {
+                        if let Some(uia_parts) = probe_win11_uia(u, taskbar_hwnd, bridge, &mut cache, force_research) {
                             parts.icons_left = uia_parts.icons_left;
                             parts.icons_right = uia_parts.icons_right;
                             parts.frame_top = uia_parts.frame_top;
                             parts.frame_bottom = uia_parts.frame_bottom;
-                            parts.widgets_right = uia_parts.widgets_right;
+                            parts.widgets_rect = uia_parts.widgets_rect;
                             parts.tray_left = uia_parts.tray_left;
                         }
                     }
@@ -359,7 +389,7 @@ fn worker_main(
                 break;
             }
 
-            // 等待：唤醒事件（stop/poke）或注册表事件或 1000ms 超时
+            // 等待：唤醒事件（stop/poke/target 变更）或注册表事件或 1000ms 超时
             if let Some(ref ev) = reg_event {
                 if !reg_armed {
                     reg_armed = arm_registry_watch(reg_key, ev.raw());
@@ -367,7 +397,7 @@ fn worker_main(
                 let handles = [wake_event.raw(), ev.raw()];
                 let wait = WaitForMultipleObjects(&handles, false, POLL_INTERVAL_MS);
                 if wait == WAIT_EVENT(WAIT_OBJECT_0.0 + 1) {
-                    // 注册表变更：重新武装监听并强制下一轮重搜 UIA
+                    // 注册表变更：先重新武装监听（避免漏掉读值期间的二次修改），再强制下一轮重搜 UIA
                     reg_armed = arm_registry_watch(reg_key, ev.raw());
                     research.store(true, Ordering::Release);
                 }
@@ -392,43 +422,34 @@ unsafe fn arm_registry_watch(key: HKEY, event: HANDLE) -> bool {
     RegNotifyChangeKeyValue(key, false, REG_NOTIFY_CHANGE_LAST_SET, event, true) == ERROR_SUCCESS
 }
 
-/// 检查是否存在经典任务栏按钮列表（Win10 / StartAllBack 等），有则无需 UIA。
-unsafe fn has_classic_tasklist(taskbar_hwnd: HWND) -> bool {
-    let rebar = FindWindowExW(taskbar_hwnd, None, w!("ReBarWindow32"), None);
-    if rebar.0 == 0 {
-        return false;
+/// 查找 Win11 XAML 内容桥接子窗口（主屏与副屏原生 Win11 任务栏均有此窗口）。
+pub fn find_content_bridge(taskbar_hwnd: HWND) -> HWND {
+    unsafe {
+        FindWindowExW(
+            taskbar_hwnd,
+            None,
+            w!("Windows.UI.Composition.DesktopWindowContentBridge"),
+            None,
+        )
     }
-    let mstask = FindWindowExW(rebar, None, w!("MSTaskSwWClass"), None);
-    if mstask.0 == 0 {
-        return false;
-    }
-    let mut rc = RECT::default();
-    GetWindowRect(mstask, &mut rc).is_ok() && (rc.right - rc.left) > 0
 }
 
 /// 探测 Win11 DesktopWindowContentBridge 内的 UIA 控件边界。
 unsafe fn probe_win11_uia(
     query: &UiaQuery,
     taskbar_hwnd: HWND,
+    bridge: HWND,
     cache: &mut CachedElements,
     force_research: bool,
 ) -> Option<TaskbarParts> {
-    let bridge = FindWindowExW(
-        taskbar_hwnd,
-        None,
-        w!("Windows.UI.Composition.DesktopWindowContentBridge"),
-        None,
-    );
-    let root_hwnd = if bridge.0 != 0 { bridge } else { taskbar_hwnd };
-
     let need_search = force_research
         || cache.host != taskbar_hwnd.0
-        || cache.bridge != root_hwnd.0
+        || cache.bridge != bridge.0
         || (cache.repeater.is_none() && cache.frame.is_none())
         || (cache.start.is_none() && cache.search.is_none());
 
     if need_search {
-        refresh_elements(query, taskbar_hwnd, root_hwnd, cache);
+        refresh_elements(query, taskbar_hwnd, bridge, cache);
     }
 
     let mut read_failed = false;
@@ -440,9 +461,15 @@ unsafe fn probe_win11_uia(
     let widgets_rc = read_element_rect(&cache.widgets, &mut read_failed);
     let tray_rc = read_element_rect(&cache.tray, &mut read_failed);
 
+    let buttons = scan_repeater_buttons(query, cache.repeater.as_ref(), repeater_rc, widgets_rc, tray_rc);
+    // 若 repeater 自身已包含 SystemTrayIcon（Win11 24H2/25H2），同时提取精确 tray_left
+    let (buttons_rc, scanned_tray, scanned_widgets) = buttons;
+    let final_tray = tray_rc.or(scanned_tray);
+    let final_widgets = widgets_rc.or(scanned_widgets);
+
     // 任意已缓存句柄失效（Explorer 重建了 XAML 元素）：当轮立即重搜一次
     if read_failed && !need_search {
-        refresh_elements(query, taskbar_hwnd, root_hwnd, cache);
+        refresh_elements(query, taskbar_hwnd, bridge, cache);
         let mut ignored = false;
         let rep = read_element_rect(&cache.repeater, &mut ignored);
         let frm = read_element_rect(&cache.frame, &mut ignored);
@@ -450,12 +477,11 @@ unsafe fn probe_win11_uia(
         let srch = read_element_rect(&cache.search, &mut ignored);
         let wdg = read_element_rect(&cache.widgets, &mut ignored);
         let tr = read_element_rect(&cache.tray, &mut ignored);
-        let buttons = refine_repeater_without_widgets(query, cache.repeater.as_ref(), rep, st, wdg);
-        return build_parts(buttons, frm, st, srch, wdg, tr);
+        let (btn_rc, tr2, wdg2) = scan_repeater_buttons(query, cache.repeater.as_ref(), rep, wdg, tr);
+        return build_parts(btn_rc, frm, st, srch, wdg.or(wdg2), tr.or(tr2));
     }
 
-    let buttons = refine_repeater_without_widgets(query, cache.repeater.as_ref(), repeater_rc, start_rc, widgets_rc);
-    build_parts(buttons, frame_rc, start_rc, search_rc, widgets_rc, tray_rc)
+    build_parts(buttons_rc, frame_rc, start_rc, search_rc, final_widgets, final_tray)
 }
 
 unsafe fn refresh_elements(
@@ -497,59 +523,77 @@ unsafe fn refresh_elements(
         .or_else(|| query.find_first(&root, TreeScope_Descendants, &query.cond_widgets));
 }
 
-/// 当 WidgetsButton 位于 TaskbarFrameRepeater 内部时（如 Win11 居中任务栏且开启小组件），
-/// TaskbarFrameRepeater 的外接矩形会跨越到最左端小组件按钮，从而吞掉左侧空白区。
-/// 通过 RawViewWalker 剔除 WidgetsButton，还原真实应用按钮簇的精确区间。
-unsafe fn refine_repeater_without_widgets(
+/// 遍历 `TaskbarFrameRepeater` 的直接子元素（RawViewWalker），精确分离：
+///   1. 真正的任务栏按钮簇（Start / Search / TaskView / App 按钮等）；
+///   2. `WidgetsButton`（居中时在最左端，左对齐时在托盘旁）；
+///   3. `SystemTrayIcon` / `NotifyItemIcon` / `SystemTray.*`（Win11 24H2/25H2 会直接放在
+///      `TaskbarFrameRepeater` 内部，导致容器自身 BoundingRectangle 拉满到屏幕最右沿）。
+///
+/// 返回 `(buttons_rect, tray_rect_if_found, widgets_rect_if_found)`。
+unsafe fn scan_repeater_buttons(
     query: &UiaQuery,
     repeater_el: Option<&IUIAutomationElement>,
     repeater_rc: Option<RECT>,
-    start_rc: Option<RECT>,
-    widgets_rc: Option<RECT>,
-) -> Option<RECT> {
-    let (Some(rep_el), Some(rep_rc)) = (repeater_el, repeater_rc) else {
-        return repeater_rc;
-    };
-    let Some(wdg_rc) = widgets_rc else {
-        return Some(rep_rc);
-    };
-    // Widgets 不在 repeater 内部，无需裁剪
-    if wdg_rc.right <= rep_rc.left || wdg_rc.left >= rep_rc.right {
-        return Some(rep_rc);
-    }
-
-    let rect_eq = |a: RECT, b: RECT| {
-        a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom
+    known_widgets: Option<RECT>,
+    known_tray: Option<RECT>,
+) -> (Option<RECT>, Option<RECT>, Option<RECT>) {
+    let Some(rep_el) = repeater_el else {
+        return (repeater_rc, known_tray, known_widgets);
     };
 
-    // 最右端非 Widgets 子元素
-    let mut last_el = query.raw_walker.GetLastChildElement(rep_el).ok();
-    let mut last_rc = read_valid_rect(last_el.as_ref());
-    if last_rc.is_some_and(|rc| rect_eq(rc, wdg_rc)) {
-        last_el = last_el.and_then(|el| query.raw_walker.GetPreviousSiblingElement(&el).ok());
-        last_rc = read_valid_rect(last_el.as_ref());
-    }
+    let mut btn_union: Option<RECT> = None;
+    let mut tray_first: Option<RECT> = None;
+    let mut widgets_found: Option<RECT> = None;
 
-    // 最左端非 Widgets 子元素（优先 StartButton，否则向后跳过 Widgets）
-    let first_rc = start_rc.or_else(|| {
-        let mut first_el = query.raw_walker.GetFirstChildElement(rep_el).ok();
-        let mut rc = read_valid_rect(first_el.as_ref());
-        if rc.is_some_and(|r| rect_eq(r, wdg_rc)) {
-            first_el = first_el.and_then(|el| query.raw_walker.GetNextSiblingElement(&el).ok());
-            rc = read_valid_rect(first_el.as_ref());
+    let mut child = query.raw_walker.GetFirstChildElement(rep_el).ok();
+    let mut count = 0usize;
+    while let Some(el) = child {
+        if count >= 128 {
+            break;
         }
-        rc
-    });
+        count += 1;
 
-    match (first_rc, last_rc) {
-        (Some(a), Some(b)) => Some(RECT {
-            left: a.left.min(b.left),
-            top: a.top.min(b.top),
-            right: a.right.max(b.right),
-            bottom: a.bottom.max(b.bottom),
-        }),
-        _ => Some(rep_rc),
+        if let Some(rc) = read_valid_rect(Some(&el)) {
+            let aid = el
+                .CurrentAutomationId()
+                .map(|b| b.to_string())
+                .unwrap_or_default();
+            let cls = el
+                .CurrentClassName()
+                .map(|b| b.to_string())
+                .unwrap_or_default();
+
+            let is_widget = aid == "WidgetsButton";
+            let is_tray = aid == "SystemTrayIcon"
+                || aid == "NotifyItemIcon"
+                || cls.starts_with("SystemTray.");
+
+            if is_widget {
+                widgets_found = Some(rc);
+            } else if is_tray {
+                tray_first = Some(match tray_first {
+                    Some(cur) if cur.left <= rc.left => cur,
+                    _ => rc,
+                });
+            } else {
+                btn_union = Some(match btn_union {
+                    Some(cur) => RECT {
+                        left: cur.left.min(rc.left),
+                        top: cur.top.min(rc.top),
+                        right: cur.right.max(rc.right),
+                        bottom: cur.bottom.max(rc.bottom),
+                    },
+                    None => rc,
+                });
+            }
+        }
+
+        child = query.raw_walker.GetNextSiblingElement(&el).ok();
     }
+
+    // 若成功扫出真实按钮并集，直接使用；否则回退容器外接矩形
+    let final_btn = btn_union.or(repeater_rc);
+    (final_btn, tray_first.or(known_tray), widgets_found.or(known_widgets))
 }
 
 unsafe fn read_valid_rect(el: Option<&IUIAutomationElement>) -> Option<RECT> {
@@ -580,17 +624,16 @@ fn build_parts(
     widgets: Option<RECT>,
     tray: Option<RECT>,
 ) -> Option<TaskbarParts> {
-    // 图标簇左沿：取 Start / Search / TaskbarFrameRepeater 中最左端
+    // 图标簇左沿：取 Start / Search / 剔除 Widgets 后的 TaskbarFrameRepeater 中最左端
     let mut icons_left: Option<i32> = None;
     for rc in [start, search, repeater].into_iter().flatten() {
         icons_left = Some(icons_left.map_or(rc.left, |cur| cur.min(rc.left)));
     }
 
-    // 图标簇右沿：优先 TaskbarFrameRepeater.right（精确任务按钮右沿），其次 TaskbarFrame.right
+    // 图标簇右沿：优先剔除 Widgets 后的 TaskbarFrameRepeater.right，其次 TaskbarFrame.right
     let icons_right = repeater.map(|r| r.right).or_else(|| frame.map(|r| r.right));
 
     let ref_rect = repeater.or(frame).or(start)?;
-    let widgets_right = widgets.map(|r| r.right);
     let tray_left = tray.map(|r| r.left);
 
     Some(TaskbarParts {
@@ -598,21 +641,22 @@ fn build_parts(
         icons_right,
         frame_top: ref_rect.top,
         frame_bottom: ref_rect.bottom,
-        widgets_right,
+        widgets_rect: widgets,
         tray_left,
         centered: None,
+        widgets_enabled: false,
     })
 }
 
-/// 读取 HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\TaskbarAl。
-pub fn read_taskbar_al_registry() -> Option<u32> {
+/// 读取任意注册表 DWORD 值（未设置返回 None）。
+fn read_registry_dword(hive: HKEY, subkey: PCWSTR, value_name: PCWSTR) -> Option<u32> {
     unsafe {
         let mut value: u32 = 0;
         let mut size: u32 = std::mem::size_of::<u32>() as u32;
         let result = RegGetValueW(
-            HKEY_CURRENT_USER,
-            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced"),
-            w!("TaskbarAl"),
+            hive,
+            subkey,
+            value_name,
             RRF_RT_REG_DWORD,
             None,
             Some(&mut value as *mut u32 as *mut core::ffi::c_void),
@@ -623,5 +667,70 @@ pub fn read_taskbar_al_registry() -> Option<u32> {
         } else {
             None
         }
+    }
+}
+
+/// 读取 HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\TaskbarAl。
+pub fn read_taskbar_al_registry() -> Option<u32> {
+    read_registry_dword(
+        HKEY_CURRENT_USER,
+        w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced"),
+        w!("TaskbarAl"),
+    )
+}
+
+/// 判断小组件设置（TaskbarDa）与组策略（AllowNewsAndInterests）是否允许显示小组件按钮。
+/// 组策略设为 0 时强制隐藏（即便用户注册表仍为 1）；未配置或非 0 时由用户设置决定。
+pub fn widgets_allowed(setting: Option<u32>, policy: Option<u32>) -> bool {
+    setting != Some(0) && policy != Some(0)
+}
+
+/// 综合判断当前系统主任务栏是否启用了 Win11 小组件按钮（TaskbarDa + 组策略 + WebExperience 包）。
+pub fn widgets_shown() -> bool {
+    static INSTALLED: OnceLock<bool> = OnceLock::new();
+    let setting = read_registry_dword(
+        HKEY_CURRENT_USER,
+        w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced"),
+        w!("TaskbarDa"),
+    );
+    let policy = read_registry_dword(
+        HKEY_LOCAL_MACHINE,
+        w!("SOFTWARE\\Policies\\Microsoft\\Dsh"),
+        w!("AllowNewsAndInterests"),
+    );
+    widgets_allowed(setting, policy)
+        && *INSTALLED.get_or_init(|| {
+            std::env::var_os("LOCALAPPDATA").is_some_and(|local| {
+                std::path::Path::new(&local)
+                    .join("Packages")
+                    .read_dir()
+                    .is_ok_and(|mut entries| {
+                        entries.any(|e| {
+                            e.is_ok_and(|entry| {
+                                entry
+                                    .file_name()
+                                    .to_string_lossy()
+                                    .starts_with("MicrosoftWindows.Client.WebExperience")
+                            })
+                        })
+                    })
+            })
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::widgets_allowed;
+
+    #[test]
+    fn widgets_policy_and_setting_matrix() {
+        assert!(widgets_allowed(None, None));
+        assert!(widgets_allowed(Some(1), None));
+        assert!(!widgets_allowed(Some(0), None));
+        assert!(!widgets_allowed(None, Some(0)));
+        assert!(!widgets_allowed(Some(1), Some(0)));
+        assert!(widgets_allowed(None, Some(1)));
+        assert!(widgets_allowed(Some(1), Some(1)));
+        assert!(!widgets_allowed(Some(0), Some(1)));
     }
 }

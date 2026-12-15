@@ -193,6 +193,7 @@ impl AppContext {
             cell_width: state.cell_width as i32,
             cell_gap_x: state.cell_gap_x as i32,
             position_mode: crate::monitor::taskbar::PositionMode::from_str(&state.position_mode),
+            target_monitor: state.target_monitor.clone(),
         });
         let hwnd = HWND(crate::monitor::MONITOR_HWND.load(Ordering::Relaxed));
         if hwnd.0 != 0 {

@@ -56,6 +56,10 @@ pub struct DisplayState {
     ///   "icons" → 图标区左侧（推荐 Win11 居中方案）
     ///   "tray"  → 托盘区左侧（推荐老版本 Windows 7/8/10）
     pub position_mode: String,
+
+    /// 目标显示器设备名（如 `\\.\DISPLAY2`；空字符串表示跟随主显示器 `Shell_TrayWnd`）。
+    /// 目标副屏离线或未开启副屏任务栏时自动回退到主屏，恢复后自动迁回。
+    pub target_monitor: String,
 }
 
 impl Default for DisplayState {
@@ -85,6 +89,7 @@ impl Default for DisplayState {
             cell_gap_x: 4,
             cell_gap_y: 2,
             position_mode: String::new(),
+            target_monitor: String::new(),
         }
     }
 }
