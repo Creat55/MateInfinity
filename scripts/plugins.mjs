@@ -171,6 +171,15 @@ function sync(profile) {
   const entries = copyArtifacts(profile, plugins, targetDir)
   verify(entries, profile, plugins)
   const manifest = writeManifest(entries, profile)
+
+  // 同步一份到 <target>/<profile>/resources/，避免直接运行 target/<profile>/MateInfinity.exe 时加载到旧版插件 DLL
+  const profileResDir = join(targetDir, profile, 'resources')
+  mkdirSync(profileResDir, { recursive: true })
+  for (const entry of entries) {
+    copyFileSync(join(RESOURCES_DIR, entry.file), join(profileResDir, entry.file))
+  }
+  copyFileSync(join(RESOURCES_DIR, MANIFEST_NAME), join(profileResDir, MANIFEST_NAME))
+
   console.log(`[plugins] 已同步 ${entries.length} 个 DLL 并写入 resources/${MANIFEST_NAME}（profile=${manifest.profile}）`)
   for (const entry of entries) {
     console.log(`[plugins]   ${entry.file}  ${entry.version}  ${entry.size} B  sha256=${entry.sha256.slice(0, 12)}…`)
