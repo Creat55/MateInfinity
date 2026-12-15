@@ -154,8 +154,13 @@ impl D2dRenderer {
             return Ok(());
         }
 
+        // 使用纯 CPU 软件光栅化（D2D1_RENDER_TARGET_TYPE_SOFTWARE）：
+        // ID2D1DCRenderTarget 最终总是输出到 CPU 侧 GDI DIB（UpdateLayeredWindow），
+        // 若用 DEFAULT/HARDWARE，Direct2D 会把整套 D3D11 + NVIDIA 驱动/着色器编译器
+        // （nvwgf2umx.dll / nvgpucomp64.dll）加载进进程，白白多占 40~55 MB 内存；
+        // 软件光栅化对 400×48px 1Hz 任务栏耗时 <0.2ms，画质/ClearType/v3 自绘完全一致。
         let props = D2D1_RENDER_TARGET_PROPERTIES {
-            r#type: D2D1_RENDER_TARGET_TYPE_DEFAULT,
+            r#type: D2D1_RENDER_TARGET_TYPE_SOFTWARE,
             pixelFormat: D2D1_PIXEL_FORMAT {
                 format: DXGI_FORMAT_B8G8R8A8_UNORM,
                 alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,

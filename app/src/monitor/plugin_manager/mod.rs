@@ -245,7 +245,7 @@ impl PluginManager {
         let mut guard = self.alignments.lock().unwrap_or_else(|e| e.into_inner());
         guard.clear();
         for entry in &self.entries {
-            guard.insert(entry.id.clone(), configs.alignment_of(&entry.id));
+            guard.insert(entry.id.clone(), crate::config::alignment_of(configs, &entry.id));
         }
     }
 

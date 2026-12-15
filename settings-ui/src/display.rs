@@ -15,16 +15,16 @@ use std::sync::Arc;
 use gpui::{div, prelude::*, px, Context, Entity, FontWeight, IntoElement, Subscription};
 use gpui_ce_elements::editable_text::{EditableTextState, StringStorage, TextChanged};
 
-use crate::config::DisplayState;
-use crate::ipc::SettingsClient;
-use crate::t;
+use mateinfinity_core::config::DisplayState;
+use mateinfinity_core::ipc_types::SettingsClient;
+use mateinfinity_core::t;
 
-use super::icons::{self, svg_icon};
-use super::theme::{parse_hex_color, Palette};
-use super::widgets::{
+use crate::icons::{self, svg_icon};
+use crate::theme::{parse_hex_color, Palette};
+use crate::widgets::{
     card, card_header, primary_button, secondary_button, small_icon_button, styled_text_input,
 };
-use super::{SettingsApp, ToastKind};
+use crate::{SettingsApp, ToastKind};
 
 const COLOR_PRESETS: &[&str] = &[
     "#FFFFFF", "#CCCCCC", "#1F2328", "#63E2B7", "#38BDF8", "#FFA500", "#FF4D4F", "#FF0000",

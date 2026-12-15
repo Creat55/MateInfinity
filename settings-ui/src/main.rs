@@ -10,6 +10,8 @@
 //    - 单设置窗互斥锁 + 命名事件（Focus / RefreshErrors / Close）保证不会重复弹出多个设置窗。
 // =====================================================================
 
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod about;
 mod display;
 mod icons;
@@ -32,11 +34,11 @@ use windows::Win32::System::Threading::{
     CreateEventW, CreateMutexW, WaitForMultipleObjects, INFINITE,
 };
 
-use crate::ipc::{
+use mateinfinity_core::ipc_types::{
     pulse_named_event, SettingsClient, CLOSE_SETTINGS_EVENT, FOCUS_SETTINGS_EVENT,
     REFRESH_ERRORS_EVENT, SETTINGS_WINDOW_MUTEX,
 };
-use crate::t;
+use mateinfinity_core::t;
 
 use about::{render_about_page, render_licenses_modal, AboutPage};
 use display::{render_display_page, DisplayPage};
@@ -418,9 +420,15 @@ impl Render for SettingsApp {
     }
 }
 
-/// 启动独立的按需 GPUI 设置窗口子进程（`MateInfinity.exe --settings`）。
+fn main() {
+    let settings = mateinfinity_core::config::load_settings();
+    let _ = mateinfinity_core::i18n::init_from_saved_language(&settings.language);
+    run_settings_subprocess();
+}
+
+/// 启动独立的按需 GPUI 设置窗口进程（`MateInfinitySettings.exe`）。
 ///
-/// 使用 `QuitMode::LastWindowClosed`：关闭设置窗口即退出子进程，
+/// 使用 `QuitMode::LastWindowClosed`：关闭设置窗口即退出进程，
 /// 彻底释放 GPUI / Direct3D 11 / DirectComposition / 字体图集与所有堆内存。
 pub fn run_settings_subprocess() {
     // 1. 防止短时间连点拉起多个设置窗口：已有设置窗时仅置前并立刻退出

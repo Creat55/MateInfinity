@@ -2,9 +2,6 @@ use thiserror::Error;
 use windows::core::Error as WinError;
 
 /// 应用统一错误类型。
-///
-/// `#[error("...")]` 用于内部 stderr/日志输出；界面展示文案通过 [`AppError::localized_message`]
-/// 走统一 Rust `I18nManager`（`t!()` 宏）按当前语言实时翻译。
 #[derive(Debug, Error)]
 pub enum AppError {
     #[error("IO error: {0}")]
@@ -26,7 +23,7 @@ pub enum AppError {
     PluginError(String),
 
     #[error("Plugin load error: {0}")]
-    PluginLoadError(#[from] libloading::Error),
+    PluginLoadError(String),
 }
 
 impl AppError {

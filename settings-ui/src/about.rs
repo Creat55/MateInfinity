@@ -1,36 +1,35 @@
 // =====================================================================
-//  app/src/ui/about.rs
+//  settings-ui/src/about.rs
 //  ---------------------------------------------------------------------
 //  「关于」设置页：
-//    - 应用图标（内嵌 icons/icon.png）与元信息卡片
+//    - 应用图标（内嵌 app/icons/icon.png）与元信息卡片
 //    - 偏好设置卡片：
-//        * Windows 注册表开机自启
+//        * Windows 注册表开机自启（指向 MateInfinity.exe）
 //        * 统一 Rust i18n 即时切换语言
-//        * 只读 PawnIO 硬件传感器服务（一次 UAC 安装，终身免管理员运行）
+//        * 管理员权限启动（免 UAC，单进程任务计划程序方案，直连 PawnIO 读 CPU 温度/功耗）
 //    - 配置文件目录（打开资源管理器）
 //    - 开源致谢卡片 + 致谢弹窗
 //    - 页脚
 // =====================================================================
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use gpui::{
     div, img, prelude::*, px, Context, FontWeight, Image, ImageFormat, IntoElement, ObjectFit,
 };
+use mateinfinity_core::admin_launch::{self, AdminLaunchStatus};
+use mateinfinity_core::autostart;
+use mateinfinity_core::i18n::{locale_native_name, I18nManager};
+use mateinfinity_core::ipc_types::{find_monitor_exe, AppInfo, SettingsClient};
+use mateinfinity_core::t;
 
-use crate::autostart;
-use crate::i18n::{locale_native_name, I18nManager};
-use crate::ipc::SettingsClient;
-use crate::sensor_service::{self, ServiceStatus};
-use crate::state::AppInfo;
-use crate::t;
+use crate::icons::{self, svg_icon};
+use crate::theme::Palette;
+use crate::widgets::{card, card_header, pill_tag, secondary_button, toggle_switch};
+use crate::{SettingsApp, ToastKind};
 
-use super::icons::{self, svg_icon};
-use super::theme::Palette;
-use super::widgets::{card, card_header, pill_tag, primary_button, secondary_button, toggle_switch};
-use super::{SettingsApp, ToastKind};
-
-const APP_ICON_PNG: &[u8] = include_bytes!("../../icons/icon.png");
+const APP_ICON_PNG: &[u8] = include_bytes!("../../app/icons/icon.png");
 
 const MPL_COMPONENTS: &[(&str, &str, &str)] = &[
     ("symphonia", "0.5.5", "Rust audio decoding library"),
@@ -65,8 +64,8 @@ pub struct AboutPage {
     pub current_locale: String,
     pub available_locales: Vec<String>,
     pub lang_dropdown_open: bool,
-    pub sensor_status: ServiceStatus,
-    pub sensor_busy: bool,
+    pub admin_status: AdminLaunchStatus,
+    pub admin_busy: bool,
     pub show_licenses: bool,
     pub app_icon: Arc<Image>,
 }
@@ -77,7 +76,7 @@ impl AboutPage {
         let autostart_enabled = autostart::is_enabled().unwrap_or(false);
         let current_locale = I18nManager::current_locale();
         let available_locales = I18nManager::available_locales();
-        let sensor_status = sensor_service::query_status();
+        let admin_status = ctx.get_admin_launch_status();
         let app_icon = Arc::new(Image::from_bytes(ImageFormat::Png, APP_ICON_PNG.to_vec()));
 
         Self {
@@ -86,8 +85,8 @@ impl AboutPage {
             current_locale,
             available_locales,
             lang_dropdown_open: false,
-            sensor_status,
-            sensor_busy: false,
+            admin_status,
+            admin_busy: false,
             show_licenses: false,
             app_icon,
         }
@@ -97,7 +96,7 @@ impl AboutPage {
         self.info = ctx.app_info();
         self.current_locale = I18nManager::current_locale();
         self.available_locales = I18nManager::available_locales();
-        self.sensor_status = sensor_service::query_status();
+        self.admin_status = ctx.get_admin_launch_status();
     }
 }
 
@@ -181,7 +180,7 @@ pub fn render_about_page(
             .child(hero_text),
     );
 
-    // 2. 偏好设置卡片（开机自启 + 界面语言 + 只读 PawnIO 传感器服务）
+    // 2. 偏好设置卡片（开机自启 + 界面语言 + 免 UAC 管理员权限启动）
     let hover_bg = p.surface_hover;
     let mut pref_card = card(p)
         .child(card_header(t!("about.preferences"), None, p))
@@ -216,7 +215,8 @@ pub fn render_about_page(
                     toggle_switch("about-autostart", about.autostart_enabled, p).on_click(
                         cx.listener(|this, _, _, cx| {
                             let target = !this.about.autostart_enabled;
-                            match autostart::set_enabled(target) {
+                            let monitor_exe = find_monitor_exe();
+                            match autostart::set_enabled_for_exe(target, &monitor_exe) {
                                 Ok(()) => {
                                     this.about.autostart_enabled = target;
                                     let msg = if target {
@@ -353,174 +353,17 @@ pub fn render_about_page(
         pref_card = pref_card.child(lang_menu);
     }
 
-    // 只读硬件传感器服务（PawnIO 免 UAC）行
-    let (status_badge_text, status_bg, status_fg) = match about.sensor_status {
-        ServiceStatus::Running => (t!("about.sensor_status_running"), p.accent_soft, p.accent),
-        ServiceStatus::Stopped => (t!("about.sensor_status_stopped"), p.warn_soft, p.warn_text),
-        ServiceStatus::NotInstalled => (
-            t!("about.sensor_status_not_installed"),
-            p.surface_muted,
-            p.text_muted,
-        ),
-        ServiceStatus::DriverMissing => (
-            t!("about.sensor_status_driver_missing"),
-            p.warn_soft,
-            p.warn_text,
-        ),
+    // 单进程免 UAC 管理员启动（计划任务，零多余后台服务进程）
+    let st = about.admin_status;
+    let (badge_text, badge_bg, badge_fg) = if st.task_installed && st.monitor_elevated {
+        (t!("about.admin_status_active"), p.accent_soft, p.accent)
+    } else if st.monitor_elevated {
+        (t!("about.admin_status_elevated"), p.info_soft, p.info_text)
+    } else if st.task_installed {
+        (t!("about.admin_status_pending"), p.warn_soft, p.warn_text)
+    } else {
+        (t!("about.admin_status_standard"), p.surface_muted, p.text_muted)
     };
-
-    let mut sensor_actions = div().flex().items_center().gap_2();
-    let busy = about.sensor_busy;
-    match about.sensor_status {
-        ServiceStatus::NotInstalled => {
-            sensor_actions = sensor_actions.child(
-                primary_button("sensor-install", t!("about.sensor_btn_install"), !busy, p)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        if this.about.sensor_busy {
-                            return;
-                        }
-                        this.about.sensor_busy = true;
-                        cx.notify();
-                        cx.spawn(async move |weak, cx| {
-                            let res = cx
-                                .background_spawn(async { sensor_service::trigger_install_uac() })
-                                .await;
-                            let _ = weak.update(cx, |this, cx| {
-                                this.about.sensor_busy = false;
-                                this.about.sensor_status = sensor_service::query_status();
-                                match res {
-                                    Ok(()) => this.show_toast(
-                                        ToastKind::Success,
-                                        t!("toast.sensor_service_installed"),
-                                        cx,
-                                    ),
-                                    Err(e) => this.show_toast(
-                                        ToastKind::Error,
-                                        t!("toast.set_failed", e.localized_message()),
-                                        cx,
-                                    ),
-                                }
-                            });
-                        })
-                        .detach();
-                    })),
-            );
-        }
-        ServiceStatus::Stopped => {
-            sensor_actions = sensor_actions
-                .child(
-                    primary_button("sensor-start", t!("about.sensor_btn_start"), !busy, p)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            if this.about.sensor_busy {
-                                return;
-                            }
-                            this.about.sensor_busy = true;
-                            cx.notify();
-                            cx.spawn(async move |weak, cx| {
-                                let res = cx
-                                    .background_spawn(async {
-                                        sensor_service::trigger_install_uac()
-                                    })
-                                    .await;
-                                let _ = weak.update(cx, |this, cx| {
-                                    this.about.sensor_busy = false;
-                                    this.about.sensor_status = sensor_service::query_status();
-                                    match res {
-                                        Ok(()) => this.show_toast(
-                                            ToastKind::Success,
-                                            t!("toast.sensor_service_installed"),
-                                            cx,
-                                        ),
-                                        Err(e) => this.show_toast(
-                                            ToastKind::Error,
-                                            t!("toast.set_failed", e.localized_message()),
-                                            cx,
-                                        ),
-                                    }
-                                });
-                            })
-                            .detach();
-                        })),
-                )
-                .child(
-                    secondary_button(
-                        "sensor-uninstall-stopped",
-                        t!("about.sensor_btn_uninstall"),
-                        !busy,
-                        p,
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        if this.about.sensor_busy {
-                            return;
-                        }
-                        this.about.sensor_busy = true;
-                        cx.notify();
-                        cx.spawn(async move |weak, cx| {
-                            let res = cx
-                                .background_spawn(async { sensor_service::trigger_uninstall_uac() })
-                                .await;
-                            let _ = weak.update(cx, |this, cx| {
-                                this.about.sensor_busy = false;
-                                this.about.sensor_status = sensor_service::query_status();
-                                match res {
-                                    Ok(()) => this.show_toast(
-                                        ToastKind::Info,
-                                        t!("toast.sensor_service_uninstalled"),
-                                        cx,
-                                    ),
-                                    Err(e) => this.show_toast(
-                                        ToastKind::Error,
-                                        t!("toast.set_failed", e.localized_message()),
-                                        cx,
-                                    ),
-                                }
-                            });
-                        })
-                        .detach();
-                    })),
-                );
-        }
-        ServiceStatus::Running => {
-            sensor_actions = sensor_actions.child(
-                secondary_button(
-                    "sensor-uninstall",
-                    t!("about.sensor_btn_uninstall"),
-                    !busy,
-                    p,
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    if this.about.sensor_busy {
-                        return;
-                    }
-                    this.about.sensor_busy = true;
-                    cx.notify();
-                    cx.spawn(async move |weak, cx| {
-                        let res = cx
-                            .background_spawn(async { sensor_service::trigger_uninstall_uac() })
-                            .await;
-                        let _ = weak.update(cx, |this, cx| {
-                            this.about.sensor_busy = false;
-                            this.about.sensor_status = sensor_service::query_status();
-                            match res {
-                                Ok(()) => this.show_toast(
-                                    ToastKind::Info,
-                                    t!("toast.sensor_service_uninstalled"),
-                                    cx,
-                                ),
-                                Err(e) => this.show_toast(
-                                    ToastKind::Error,
-                                    t!("toast.set_failed", e.localized_message()),
-                                    cx,
-                                ),
-                            }
-                        });
-                    })
-                    .detach();
-                })),
-            );
-        }
-        ServiceStatus::DriverMissing => {}
-    }
 
     pref_card = pref_card.child(
         div()
@@ -549,18 +392,71 @@ pub fn render_about_page(
                                     .text_sm()
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(p.text)
-                                    .child(t!("about.sensor_service_title")),
+                                    .child(t!("about.admin_launch_title")),
                             )
-                            .child(pill_tag(status_badge_text, status_bg, status_fg)),
+                            .child(pill_tag(badge_text, badge_bg, badge_fg)),
                     )
                     .child(
                         div()
                             .text_xs()
                             .text_color(p.text_subtle)
-                            .child(t!("about.sensor_service_desc")),
+                            .child(t!("about.admin_launch_desc")),
                     ),
             )
-            .child(sensor_actions),
+            .child(
+                toggle_switch("about-admin-launch", st.task_installed, p).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        if this.about.admin_busy {
+                            return;
+                        }
+                        let target = !this.about.admin_status.task_installed;
+                        let monitor_exe = find_monitor_exe();
+                        let client = this.ctx.clone();
+                        this.about.admin_busy = true;
+                        cx.notify();
+
+                        cx.spawn(async move |weak, cx| {
+                            let res = cx
+                                .background_spawn(async move {
+                                    if target {
+                                        admin_launch::trigger_enable_admin_launch_uac(&monitor_exe)?;
+                                        client.restart_monitor(true);
+                                    } else {
+                                        admin_launch::trigger_disable_admin_launch_uac(&monitor_exe)?;
+                                        client.restart_monitor(false);
+                                    }
+                                    // 等待新实例完成启动与 IPC 就绪
+                                    std::thread::sleep(Duration::from_millis(800));
+                                    Ok::<_, mateinfinity_core::error::AppError>(())
+                                })
+                                .await;
+
+                            let _ = weak.update(cx, |this, cx| {
+                                this.about.admin_busy = false;
+                                this.about.admin_status = this.ctx.get_admin_launch_status();
+                                match res {
+                                    Ok(()) => {
+                                        let msg = if target {
+                                            t!("toast.admin_launch_enabled")
+                                        } else {
+                                            t!("toast.admin_launch_disabled")
+                                        };
+                                        this.show_toast(ToastKind::Success, msg, cx);
+                                    }
+                                    Err(e) => {
+                                        this.show_toast(
+                                            ToastKind::Error,
+                                            t!("toast.set_failed", e.localized_message()),
+                                            cx,
+                                        );
+                                    }
+                                }
+                            });
+                        })
+                        .detach();
+                    },
+                )),
+            ),
     );
 
     // 3. 配置文件目录卡片

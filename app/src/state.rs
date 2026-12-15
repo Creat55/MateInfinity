@@ -1,13 +1,11 @@
 // =====================================================================
 //  app/src/state.rs
 //  ---------------------------------------------------------------------
-//  常驻监控进程的纯 Rust 应用共享上下文（AppContext）。
-//  管理配置内存状态、插件生命周期、任务栏重绘触发，以及按需拉起/唤醒/关闭
-//  独立的 GPUI 设置子进程（关闭后彻底释放 GPU/VRAM 与 GPUI 堆内存）。
+//  常驻监控进程（MateInfinity.exe）的共享上下文（零 GPUI 依赖）。
 // =====================================================================
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -17,7 +15,8 @@ use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
 
 use crate::config::{
-    save_settings_to_disk, DisplayState, MetricEnabledState, PersistenceState, PluginConfigs,
+    alignment_of, save_settings_to_disk, set_alignment, DisplayState, MetricEnabledState,
+    PersistenceState, PluginConfigs,
 };
 use crate::error::AppError;
 use crate::monitor::plugin_manager::plugin_handle::SafePluginInfo;
@@ -25,16 +24,11 @@ use crate::monitor::plugin_manager::PluginManager;
 use crate::monitor::taskbar::engine::Align;
 use crate::monitor::wm::{WM_DISPLAY_CHANGED, WM_TRAY_REFRESH};
 
-/// 关于页展示的应用元信息。
-#[derive(Debug, Clone)]
-pub struct AppInfo {
-    pub name: String,
-    pub version: String,
-    pub description: String,
-    pub authors: String,
-}
+/// 退出后是否自动重启的标记：0=正常退出，1=普通重启，2=免 UAC 管理员任务重启。
+pub const RESTART_NONE: u8 = 0;
+pub const RESTART_NORMAL: u8 = 1;
+pub const RESTART_ELEVATED: u8 = 2;
 
-/// 常驻监控进程的共享上下文（零 GPUI 依赖）。
 pub struct AppContext {
     pub display: Mutex<DisplayState>,
     pub metric: Mutex<MetricEnabledState>,
@@ -42,6 +36,7 @@ pub struct AppContext {
     pub theme: Mutex<String>,
     pub plugin_manager: OnceLock<Arc<PluginManager>>,
     pub ipc_stop: Arc<AtomicBool>,
+    pub pending_restart: AtomicU8,
 }
 
 impl AppContext {
@@ -53,22 +48,35 @@ impl AppContext {
             theme: Mutex::new(initial.theme),
             plugin_manager: OnceLock::new(),
             ipc_stop: Arc::new(AtomicBool::new(false)),
+            pending_restart: AtomicU8::new(RESTART_NONE),
         })
     }
 
-    /// 打开或置前独立的 GPUI 设置子进程（按需创建，关闭即彻底释放全部 GPUI 资源）。
+    /// 按需打开或置前独立的 GPUI 设置进程 `MateInfinitySettings.exe`。
     pub fn request_show_settings(&self) {
-        crate::ipc::open_or_focus_settings_subprocess();
+        crate::ipc::open_or_focus_settings_app();
     }
 
-    /// 通知已打开的设置子进程刷新插件错误弹窗。
     pub fn notify_plugin_errors(&self) {
         crate::ipc::notify_settings_errors();
     }
 
-    /// 统一优雅退出：关闭设置子进程 → 停止 IPC → 卸载插件 → 关闭 ControlWindow（退出主循环）。
+    /// 优雅退出主监控进程。
     pub fn request_quit(&self) {
-        crate::ipc::close_settings_subprocess();
+        crate::ipc::close_settings_app();
+        self.shutdown_monitor_loop();
+    }
+
+    /// 有序退出监控循环并在释放单实例锁后按目标权限重启（保持设置窗口不关闭）。
+    pub fn request_restart(&self, elevated: bool) {
+        self.pending_restart.store(
+            if elevated { RESTART_ELEVATED } else { RESTART_NORMAL },
+            Ordering::SeqCst,
+        );
+        self.shutdown_monitor_loop();
+    }
+
+    fn shutdown_monitor_loop(&self) {
         self.ipc_stop.store(true, Ordering::SeqCst);
         crate::ipc::wake_ipc_server();
 
@@ -83,9 +91,8 @@ impl AppContext {
         }
     }
 
-    // ==================== 业务操作（供 IPC 服务端与监控核心调用） ====================
+    // ==================== 业务操作 ====================
 
-    /// 返回按当前语言本地化后的所有插件元信息（含当前 metric 启用状态）。
     pub fn get_plugins_localized(&self) -> Vec<SafePluginInfo> {
         let Some(pm) = self.plugin_manager.get() else {
             return Vec::new();
@@ -104,7 +111,6 @@ impl AppContext {
         plugin_vec
     }
 
-    /// 返回插件加载及运行期收集的错误信息。
     pub fn get_plugin_load_errors(&self) -> Vec<String> {
         self.plugin_manager
             .get()
@@ -112,12 +118,10 @@ impl AppContext {
             .unwrap_or_default()
     }
 
-    /// 读取当前指标开关表（含顺序）。
     pub fn get_metrics(&self) -> IndexMap<String, bool> {
         self.metric.lock().unwrap().metrics.clone()
     }
 
-    /// 批量保存指标开关及显示顺序，立即热插拔插件并通知任务栏重排。
     pub fn save_metrics(&self, metrics: IndexMap<String, bool>) -> Result<(), AppError> {
         {
             let mut guard = self.metric.lock().unwrap();
@@ -131,12 +135,10 @@ impl AppContext {
         save_settings_to_disk(self)
     }
 
-    /// 读取当前显示设置。
     pub fn get_display_state(&self) -> DisplayState {
         self.display.lock().unwrap().clone()
     }
 
-    /// 保存显示设置，同步到任务栏定位参数并通知 ControlWindow 实时重绘。
     pub fn save_display_state(&self, mut state: DisplayState) -> Result<(), AppError> {
         state.cell_width = state.label_width + state.label_gap + state.value_width;
         {
@@ -151,6 +153,7 @@ impl AppContext {
         params.cell_gap_x = state.cell_gap_x as i32;
         params.position_mode = crate::monitor::taskbar::PositionMode::from_str(&state.position_mode);
         crate::monitor::taskbar::set_params(params);
+
         let hwnd = HWND(crate::monitor::MONITOR_HWND.load(Ordering::Relaxed));
         if hwnd.0 != 0 {
             unsafe {
@@ -160,7 +163,6 @@ impl AppContext {
         save_settings_to_disk(self)
     }
 
-    /// 读取所有已保存的插件配置（过滤掉内部文字对齐键）。
     pub fn get_plugin_configs(&self) -> HashMap<String, HashMap<String, String>> {
         let guard = self.plugin_configs.lock().unwrap();
         guard
@@ -177,7 +179,6 @@ impl AppContext {
             .collect()
     }
 
-    /// 设置单个插件配置项：推送给已加载插件（卸载态仅持久化），并存盘。
     pub fn set_plugin_config(&self, plugin_id: &str, key: &str, value: &str) -> Result<(), AppError> {
         {
             let mut guard = self.plugin_configs.lock().unwrap();
@@ -193,14 +194,13 @@ impl AppContext {
         save_settings_to_disk(self)
     }
 
-    /// 读取所有 v2 插件的文字对齐配置（plugin_id → "left"|"center"|"right"）。
     pub fn get_plugin_alignments(&self) -> HashMap<String, String> {
         let guard = self.plugin_configs.lock().unwrap();
         let mut result = HashMap::new();
         if let Some(pm) = self.plugin_manager.get() {
             for info in pm.plugin_infos() {
                 if info.abi_version == 2 {
-                    let align = match guard.alignment_of(&info.id) {
+                    let align = match alignment_of(&guard, &info.id) {
                         Align::Left => PluginConfigs::ALIGNMENT_LEFT,
                         Align::Center => PluginConfigs::ALIGNMENT_CENTER,
                         Align::Right => PluginConfigs::ALIGNMENT_RIGHT,
@@ -212,7 +212,6 @@ impl AppContext {
         result
     }
 
-    /// 更新指定 v2 插件的文字对齐配置并立即重绘任务栏。
     pub fn set_plugin_alignment(&self, plugin_id: &str, align_str: &str) -> Result<(), AppError> {
         let align = match align_str {
             PluginConfigs::ALIGNMENT_LEFT => Align::Left,
@@ -222,7 +221,7 @@ impl AppContext {
         };
         {
             let mut guard = self.plugin_configs.lock().unwrap();
-            guard.set_alignment(plugin_id, align);
+            set_alignment(&mut guard, plugin_id, align);
             if let Some(pm) = self.plugin_manager.get() {
                 pm.update_alignments(&guard);
             }
@@ -231,7 +230,6 @@ impl AppContext {
         save_settings_to_disk(self)
     }
 
-    /// 切换界面语言：更新全局唯一 `I18nManager`、刷新托盘提示与任务栏渲染并落盘。
     pub fn set_language(&self, locale: &str) -> Result<(), AppError> {
         crate::i18n::I18nManager::instance().set_locale(locale);
         save_settings_to_disk(self)?;
@@ -247,12 +245,10 @@ impl AppContext {
         Ok(())
     }
 
-    /// 获取当前主题偏好（"" / "light" / "dark"）。
     pub fn get_theme(&self) -> String {
         self.theme.lock().map(|g| g.clone()).unwrap_or_default()
     }
 
-    /// 保存主题偏好到磁盘。
     pub fn set_theme(&self, theme: &str) -> Result<(), AppError> {
         if let Ok(mut guard) = self.theme.lock() {
             *guard = theme.to_string();
@@ -261,7 +257,6 @@ impl AppContext {
     }
 }
 
-/// 将 `SafePluginInfo` 中的 i18n key 翻译为当前语言的显示文本。
 pub fn localize_plugin_info(pid: &str, info: &mut SafePluginInfo) {
     info.name = crate::i18n::translate_with_pipe(pid, &info.name);
     info.description = crate::i18n::translate_with_pipe(pid, &info.description);
@@ -280,7 +275,6 @@ pub fn localize_plugin_info(pid: &str, info: &mut SafePluginInfo) {
     }
 }
 
-/// 一次性迁移历史上被误存为译文的 SELECT 配置值。
 pub fn migrate_select_config_values(cfg: &mut PluginConfigs, infos: &[SafePluginInfo]) -> bool {
     let mut changed = false;
     for info in infos {

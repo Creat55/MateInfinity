@@ -1,12 +1,12 @@
 // =====================================================================
-//  app/src/dialogs.rs
+//  core/src/dialogs.rs
 //  ---------------------------------------------------------------------
 //  Windows 原生系统弹窗、目录选择器（IFileOpenDialog）与资源管理器打开工具。
 // =====================================================================
 
 use std::path::Path;
 
-use windows::core::{HSTRING, PCWSTR};
+use windows::core::HSTRING;
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_INPROC_SERVER,
     COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
@@ -21,7 +21,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use crate::error::AppError;
 
-/// 弹出 Windows 原生错误提示框（用于启动失败 / 监控服务崩溃等严重错误）。
+/// 弹出 Windows 原生错误提示框。
 pub fn show_error_box(title: &str, message: &str) {
     unsafe {
         let title_w = HSTRING::from(title);
@@ -30,9 +30,7 @@ pub fn show_error_box(title: &str, message: &str) {
     }
 }
 
-/// 同步弹出 Windows 原生目录选择对话框（应在后台线程调用，避免阻塞 UI 渲染线程）。
-///
-/// 在独立 STA 线程/套间中运行 `IFileOpenDialog`，避免与主线程/工作线程 COM 模式冲突。
+/// 同步弹出 Windows 原生目录选择对话框（独立 STA 线程执行，避免 COM 模式冲突）。
 pub fn pick_directory(title: &str, initial_dir: Option<&str>) -> Option<String> {
     let title = title.to_string();
     let initial_dir = initial_dir.map(|s| s.to_string());
@@ -53,7 +51,10 @@ pub fn pick_directory(title: &str, initial_dir: Option<&str>) -> Option<String> 
                 let _ = dialog.SetTitle(&title_w);
             }
 
-            if let Some(dir) = initial_dir.as_deref().filter(|d| !d.is_empty() && Path::new(d).is_dir()) {
+            if let Some(dir) = initial_dir
+                .as_deref()
+                .filter(|d| !d.is_empty() && Path::new(d).is_dir())
+            {
                 let dir_w = HSTRING::from(dir);
                 if let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(&dir_w, None) {
                     let _ = dialog.SetFolder(&item);
@@ -85,14 +86,4 @@ pub fn open_in_explorer(dir: &Path) -> Result<(), AppError> {
         .spawn()
         .map_err(|e| AppError::BusinessLogic(crate::t!("error.open_dir_failed", e)))?;
     Ok(())
-}
-
-/// 从 `PCWSTR` 读取 UTF-8 字符串的辅助（占位导出避免未使用警告）。
-#[allow(dead_code)]
-pub(crate) unsafe fn pcwstr_to_string(ptr: PCWSTR) -> String {
-    if ptr.is_null() {
-        String::new()
-    } else {
-        ptr.to_string().unwrap_or_default()
-    }
 }

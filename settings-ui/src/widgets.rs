@@ -11,8 +11,8 @@ use gpui::{
 };
 use gpui_ce_elements::editable_text::{text_input, EditableTextState};
 
-use super::icons::{self, svg_icon};
-use super::theme::Palette;
+use crate::icons::{self, svg_icon};
+use crate::theme::Palette;
 
 /// 通用卡片容器。
 pub fn card(p: &Palette) -> Div {

@@ -65,11 +65,54 @@ fn main() {
     }
 }
 
-/// 嵌入 Windows 应用图标（资源 ID = 1）与版本信息（任务管理器进程/详情页统一显示 MateInfinity）。
+const WINDOWS_APP_MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
+    <security>
+      <requestedPrivileges>
+        <requestedExecutionLevel level="asInvoker" uiAccess="false" />
+      </requestedPrivileges>
+    </security>
+  </trustInfo>
+  <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
+    <application>
+      <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/>
+      <supportedOS Id="{1f676c76-80e1-4239-95bb-83d0f6d0da78}"/>
+      <supportedOS Id="{4a2f28e3-53b9-4441-ba9c-d69d4a4a6e38}"/>
+      <supportedOS Id="{35138b9a-5d96-4fbd-8e2d-a2440225f93a}"/>
+    </application>
+  </compatibility>
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware>
+      <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2</dpiAwareness>
+      <heapType xmlns="http://schemas.microsoft.com/SMI/2020/WindowsSettings">SegmentHeap</heapType>
+    </windowsSettings>
+  </application>
+  <dependency>
+    <dependentAssembly>
+      <assemblyIdentity
+        type="win32"
+        name="Microsoft.Windows.Common-Controls"
+        version="6.0.0.0"
+        processorArchitecture="*"
+        publicKeyToken="6595b64144ccf1df"
+        language="*"
+      />
+    </dependentAssembly>
+  </dependency>
+</assembly>
+"#;
+
+/// 嵌入 Windows 清单（Win8+ WS_CHILD|WS_EX_LAYERED + PerMonitorV2）、应用图标与版本信息。
 fn embed_windows_icon(manifest_dir: &Path) {
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR 未设置"));
+    let manifest_path = out_dir.join("MateInfinity.manifest");
+    fs::write(&manifest_path, WINDOWS_APP_MANIFEST).expect("写入 Windows 清单失败");
+
     let icon_path = manifest_dir.join("icons").join("icon.ico");
     let icon_escaped = icon_path.to_string_lossy().replace('\\', "\\\\");
+    let manifest_escaped = manifest_path.to_string_lossy().replace('\\', "\\\\");
 
     let pkg_ver = env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "0.1.0".to_string());
     let mut nums = pkg_ver.split('.').map(|s| s.parse::<u16>().unwrap_or(0));
@@ -79,6 +122,7 @@ fn embed_windows_icon(manifest_dir: &Path) {
 
     let rc_content = format!(
         r#"1 ICON "{icon_escaped}"
+1 24 "{manifest_escaped}"
 
 1 VERSIONINFO
 FILEVERSION {v_maj},{v_min},{v_pat},0

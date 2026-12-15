@@ -29,8 +29,6 @@ use std::ffi::{c_char, CStr};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 
-use serde::{Deserialize, Serialize};
-
 use libloading::{Library, Symbol};
 
 use crate::error::AppError;
@@ -1004,7 +1002,8 @@ fn load_v1(library: Library, plugin_name: &str) -> Result<Option<PluginHandleV1>
     }
 
     // 2. get_info：init 之后 插件已经初始化完成
-    let get_info_fn_ptr: Symbol<PluginGetInfoFn> = unsafe { library.get(b"plugin_get_info") }?;
+    let get_info_fn_ptr: Symbol<PluginGetInfoFn> =
+        unsafe { library.get(b"plugin_get_info") }.map_err(|e| AppError::PluginLoadError(e.to_string()))?;
     let info_ptr = unsafe { get_info_fn_ptr() };
     if info_ptr.is_null() {
         return Err(AppError::PluginError(crate::t!("error.format_mismatch", plugin_name)));
@@ -1012,7 +1011,8 @@ fn load_v1(library: Library, plugin_name: &str) -> Result<Option<PluginHandleV1>
     let safe_info = unsafe { convert_plugin_info_v1(&*info_ptr) };
 
     // 3. fetch / shutdown 函数指针
-    let fetch_fn: PluginFetchFn = *unsafe { library.get::<PluginFetchFn>(b"plugin_fetch") }?;
+    let fetch_fn: PluginFetchFn = *unsafe { library.get::<PluginFetchFn>(b"plugin_fetch") }
+        .map_err(|e| AppError::PluginLoadError(e.to_string()))?;
     let shutdown_fn = unsafe { library.get::<PluginShutdownFn>(b"plugin_shutdown").ok().map(|sym| *sym) };
 
     guard.disarm();
@@ -1035,7 +1035,8 @@ fn load_v2(library: Library, plugin_name: &str) -> Result<Option<PluginHandleV2>
     }
 
     // 2. get_info：先做长度协商，只读取 DLL 实际包含的字段
-    let get_info_fn_ptr: Symbol<PluginGetInfoV2Fn> = unsafe { library.get(b"plugin_get_info") }?;
+    let get_info_fn_ptr: Symbol<PluginGetInfoV2Fn> =
+        unsafe { library.get(b"plugin_get_info") }.map_err(|e| AppError::PluginLoadError(e.to_string()))?;
     let info_ptr = unsafe { get_info_fn_ptr() };
     if info_ptr.is_null() {
         return Err(AppError::PluginError(crate::t!("error.format_mismatch", plugin_name)));
@@ -1108,7 +1109,8 @@ fn load_v3(library: Library, plugin_name: &str) -> Result<Option<PluginHandleV3>
     }
 
     // 2. get_info：长度协商后再读取
-    let get_info_fn_ptr: Symbol<PluginGetInfoV3Fn> = unsafe { library.get(b"plugin_get_info") }?;
+    let get_info_fn_ptr: Symbol<PluginGetInfoV3Fn> =
+        unsafe { library.get(b"plugin_get_info") }.map_err(|e| AppError::PluginLoadError(e.to_string()))?;
     let get_info_fn: PluginGetInfoV3Fn = *get_info_fn_ptr;
     let info_ptr = unsafe { get_info_fn() };
     if info_ptr.is_null() {
@@ -1164,44 +1166,7 @@ fn load_v3(library: Library, plugin_name: &str) -> Result<Option<PluginHandleV3>
 //  公共数据结构
 // =====================================================================
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SafePluginInfo {
-    pub id: String,
-    pub name: String,
-    pub version: String,
-    pub author: String,
-    pub description: String,
-    pub abi_version: u32,
-    pub metrics: Vec<SafeMetricInfo>,
-    /// v2/v3 插件的配置项定义（v1 插件为空 Vec）
-    pub config_items: Vec<SafeConfigItem>,
-    /// v3 输入事件掩码（INPUT_KEYBOARD / INPUT_CLIPBOARD）。v1/v2 为 0。
-    pub input_mask: u32,
-    /// v3 显示模式（0=Tile 独立瓦片，1=Overlay 覆盖 v1 区域）。v1/v2 为 0。
-    pub display_mode: u8,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SafeMetricInfo {
-    pub id: String,
-    pub name: String,
-    pub description: String,
-    pub enabled: bool,
-}
-
-/// v2 插件配置项定义（前端直接消费此结构，不再额外造 View 层）
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SafeConfigItem {
-    pub key: String,
-    pub label: String,
-    pub kind: u32, // 0=text, 1=number, 2=select
-    pub default_value: String,
-    pub options: Vec<String>, // select 时的候选值（稳定机器标识，禁止翻译）；text/number 时为空
-    /// 与 `options` 按下标平行的显示标签（由 get_plugins 按当前语言翻译后填充）。
-    /// 为空表示未提供标签，前端应退化为直接用 `options` 当 label。
-    pub option_labels: Vec<String>,
-    pub description: String,
-}
+pub use mateinfinity_core::ipc_types::{SafeConfigItem, SafeMetricInfo, SafePluginInfo};
 
 // =====================================================================
 //  Metric：采集数据的 owned 包装层

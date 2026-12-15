@@ -3487,16 +3487,37 @@ name = "mateinfinity"
 version = "0.1.0"
 dependencies = [
  "embed-resource",
- "gpui-ce",
- "gpui_ce_elements",
- "gpui_ce_platform",
  "indexmap",
  "libloading",
+ "mateinfinity_core",
  "monitor_plugin_abi",
+ "serde",
+ "serde_json",
+ "windows 0.57.0",
+]
+
+[[package]]
+name = "mateinfinity_core"
+version = "0.1.0"
+dependencies = [
+ "indexmap",
  "serde",
  "serde_json",
  "sys-locale",
  "thiserror 2.0.18",
+ "windows 0.57.0",
+]
+
+[[package]]
+name = "mateinfinity_settings"
+version = "0.1.0"
+dependencies = [
+ "embed-resource",
+ "gpui-ce",
+ "gpui_ce_elements",
+ "gpui_ce_platform",
+ "indexmap",
+ "mateinfinity_core",
  "windows 0.57.0",
 ]
 

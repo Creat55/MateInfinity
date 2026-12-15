@@ -1,27 +1,33 @@
-mod autostart;
+// =====================================================================
+//  app/src/lib.rs
+//  ---------------------------------------------------------------------
+//  MateInfinity 常驻任务栏监控主程序（纯 Rust + Win32 + CPU D2D 软件光栅化）。
+//  完全不含 GPUI / D3D11 / DirectComposition，体积极小、编译极快、内存极低；
+//  用户打开设置时按需拉起同级 `MateInfinitySettings.exe`。
+// =====================================================================
+
+pub use mateinfinity_core::{admin_launch, dialogs, error, i18n, t};
+
 mod config;
-mod dialogs;
-mod error;
-mod i18n;
 mod ipc;
 mod monitor;
-mod sensor_service;
 mod state;
 mod tray;
-mod ui;
 
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use windows::core::w;
 use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE};
+use windows::Win32::System::ProcessStatus::K32EmptyWorkingSet;
 use windows::Win32::System::Threading::{
-    CreateEventW, CreateMutexW, OpenEventW, SetEvent, WaitForSingleObject, EVENT_MODIFY_STATE,
-    INFINITE,
+    CreateEventW, CreateMutexW, GetCurrentProcess, OpenEventW, SetEvent, WaitForSingleObject,
+    EVENT_MODIFY_STATE, INFINITE,
 };
 
 use crate::config::{load_settings, save_settings_to_disk};
 use crate::monitor::plugin_manager::PluginManager;
-use crate::state::{migrate_select_config_values, AppContext};
+use crate::state::{migrate_select_config_values, AppContext, RESTART_ELEVATED, RESTART_NORMAL};
 
 const SINGLE_INSTANCE_MUTEX: windows::core::PCWSTR = w!("Local\\MateInfinity.SingleInstance");
 const LEGACY_INSTANCE_MUTEX: windows::core::PCWSTR = w!("Local\\Mate8.SingleInstance");
@@ -29,13 +35,29 @@ const SHOW_WINDOW_EVENT: windows::core::PCWSTR = w!("Local\\MateInfinity.ShowWin
 const LEGACY_SHOW_WINDOW_EVENT: windows::core::PCWSTR = w!("Local\\Mate8.ShowWindow");
 
 struct SingleInstanceGuard {
-    _mutex: HANDLE,
-    _legacy_mutex: HANDLE,
+    mutex: HANDLE,
+    legacy_mutex: HANDLE,
     event: HANDLE,
 }
 
 unsafe impl Send for SingleInstanceGuard {}
 unsafe impl Sync for SingleInstanceGuard {}
+
+impl Drop for SingleInstanceGuard {
+    fn drop(&mut self) {
+        unsafe {
+            if !self.event.is_invalid() && self.event.0 != 0 {
+                let _ = CloseHandle(self.event);
+            }
+            if !self.legacy_mutex.is_invalid() && self.legacy_mutex.0 != 0 {
+                let _ = CloseHandle(self.legacy_mutex);
+            }
+            if !self.mutex.is_invalid() && self.mutex.0 != 0 {
+                let _ = CloseHandle(self.mutex);
+            }
+        }
+    }
+}
 
 fn acquire_single_instance() -> Option<SingleInstanceGuard> {
     unsafe {
@@ -73,8 +95,8 @@ fn acquire_single_instance() -> Option<SingleInstanceGuard> {
         };
 
         Some(SingleInstanceGuard {
-            _mutex: mutex,
-            _legacy_mutex: legacy_mutex,
+            mutex,
+            legacy_mutex,
             event,
         })
     }
@@ -104,75 +126,67 @@ fn spawn_single_instance_listener(ctx: Arc<AppContext>, event: HANDLE) {
         .ok();
 }
 
-/// 统一初始化 Rust I18nManager（监控常驻进程与 `--settings` 子进程共用同一份语言文件）。
-fn init_i18n_from_settings(saved_language: &str) -> (String, bool) {
-    let i18n = i18n::I18nManager::instance();
-    if let Some(lang_dir) = i18n::find_lang_dir() {
-        i18n.load_all(&lang_dir);
-    } else {
-        eprintln!("[i18n] 警告：未找到 lang 目录，将使用原始 key");
-    }
-
-    let mut need_save = false;
-    let locale = if saved_language.is_empty() {
-        need_save = true;
-        i18n::I18nManager::system_locale().to_string()
-    } else {
-        let normalized = i18n::normalize_locale(saved_language);
-        if normalized != saved_language {
-            need_save = true;
-        }
-        normalized
-    };
-    i18n.set_locale(&locale);
-    (locale, need_save)
+/// 启动后延迟回收一次性的冷初始化工作集页（如 NVML 驱动探测表、首帧字体/网络初始化缓冲等），
+/// 仅释放不再访问的冷页，活跃热页（约 4~8 MB）仍留在物理内存，不影响任何 1Hz 采集或渲染性能。
+fn spawn_startup_memory_trim() {
+    let _ = std::thread::Builder::new()
+        .name("ws-trim".into())
+        .spawn(|| {
+            for delay_secs in [4u64, 15u64] {
+                std::thread::sleep(std::time::Duration::from_secs(delay_secs));
+                unsafe {
+                    let _ = K32EmptyWorkingSet(GetCurrentProcess());
+                }
+            }
+        });
 }
 
-/// 应用程序总入口（由 `main.rs` 调用）。
-///
-/// 命令行模式分流（在单实例检查之前执行，避免被常驻进程吞掉）：
-/// - `--sensor-service`：LocalSystem 只读 PawnIO 硬件传感器服务（SCM 调度）；
-/// - `--install-sensor-service` / `--uninstall-sensor-service`：一次性 UAC 提权安装/卸载助手；
-/// - `--settings`：按需启动的 GPUI 设置窗口子进程（关闭即退出，100% 释放 GPUI/D3D11 资源）；
-/// - 无参数：常驻任务栏监控 + 原生系统托盘进程（不初始化 GPUI，极致轻量）。
 pub fn run() {
     let args: Vec<String> = std::env::args().skip(1).collect();
 
-    if args.iter().any(|a| a == "--sensor-service") {
-        sensor_service::service::run_scm_service();
-        return;
-    }
-
-    if args.iter().any(|a| a == "--install-sensor-service") {
-        if let Err(e) = sensor_service::run_elevated_install_helper() {
-            eprintln!("[sensor-service] install failed: {e}");
+    // 1. 一次性 UAC 助手模式（启用/关闭免 UAC 管理员启动计划任务）
+    if args.iter().any(|a| a == "--enable-admin-launch") {
+        if let Err(e) = admin_launch::run_elevated_enable_helper() {
+            eprintln!("[admin-launch] enable failed: {e}");
             std::process::exit(1);
         }
         return;
     }
 
-    if args.iter().any(|a| a == "--uninstall-sensor-service") {
-        if let Err(e) = sensor_service::run_elevated_uninstall_helper() {
-            eprintln!("[sensor-service] uninstall failed: {e}");
+    if args.iter().any(|a| a == "--disable-admin-launch") {
+        if let Err(e) = admin_launch::run_elevated_disable_helper() {
+            eprintln!("[admin-launch] disable failed: {e}");
             std::process::exit(1);
         }
         return;
     }
 
-    if args.iter().any(|a| a == "--settings") {
-        let settings = load_settings();
-        let _ = init_i18n_from_settings(&settings.language);
-        ui::run_settings_subprocess();
-        return;
+    // 2. 若已启用「免 UAC 管理员启动」且当前为普通权限：
+    //    先检查是否已有运行中的实例（若已有则直接唤起设置页）；
+    //    若无运行中实例，经计划任务免 UAC 拉起唯一的高权限 MateInfinity.exe 后静默退出！
+    if !args.iter().any(|a| a == "--no-elevate") && !admin_launch::is_current_process_elevated() {
+        let already_running = unsafe {
+            match CreateMutexW(None, false, SINGLE_INSTANCE_MUTEX) {
+                Ok(h) => {
+                    let exists = GetLastError() == ERROR_ALREADY_EXISTS;
+                    let _ = CloseHandle(h);
+                    exists
+                }
+                Err(_) => false,
+            }
+        };
+        if !already_running && admin_launch::try_relaunch_elevated_via_task() {
+            return;
+        }
     }
 
-    // ==================== 默认模式：常驻任务栏监控 + 系统托盘（零 GPUI 开销） ====================
+    // 3. 单实例控制
     let Some(instance_guard) = acquire_single_instance() else {
         return;
     };
 
     let mut initial_settings = load_settings();
-    let (_, mut need_save) = init_i18n_from_settings(&initial_settings.language);
+    let (_, mut need_save) = i18n::init_from_saved_language(&initial_settings.language);
 
     if initial_settings.display.position_mode.is_empty() {
         let detected = monitor::taskbar::detect_initial_position_mode();
@@ -214,11 +228,10 @@ pub fn run() {
 
     let _ = ctx.plugin_manager.set(pm.clone());
 
-    // 启动单实例唤醒监听与轻量级命名管道 IPC 服务
     spawn_single_instance_listener(ctx.clone(), instance_guard.event);
     ipc::spawn_ipc_server(ctx.clone(), ctx.ipc_stop.clone());
+    spawn_startup_memory_trim();
 
-    // 主线程直接运行 Win32 任务栏监控 + 系统托盘消息循环（完全不初始化 GPUI/D3D11）
     if let Err(e) = monitor::init_taskbar_monitor(ctx.clone(), pm) {
         let msg = t!("dialog.monitor_failed", e.localized_message());
         eprintln!("[monitor] {msg}");
@@ -227,5 +240,19 @@ pub fn run() {
         std::process::exit(1);
     }
 
+    // 先释放单实例互斥锁，再按需重启（切换管理员/普通权限无缝交接）
+    let restart_mode = ctx.pending_restart.load(Ordering::SeqCst);
     drop(instance_guard);
+
+    match restart_mode {
+        RESTART_ELEVATED => {
+            let _ = admin_launch::try_relaunch_elevated_via_task();
+        }
+        RESTART_NORMAL => {
+            if let Ok(exe) = std::env::current_exe() {
+                let _ = std::process::Command::new(exe).arg("--no-elevate").spawn();
+            }
+        }
+        _ => {}
+    }
 }

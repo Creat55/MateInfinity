@@ -1,0 +1,25 @@
+[package]
+name = "mateinfinity_settings"
+version = "0.1.0"
+description = "Mate∞（MateInfinity）设置界面"
+authors = ["Creat.wu"]
+edition = "2021"
+
+[[bin]]
+name = "MateInfinitySettings"
+path = "src/main.rs"
+
+[build-dependencies]
+embed-resource = "3"
+
+[dependencies]
+mateinfinity_core = { path = "../core" }
+indexmap = { version = "2", features = ["serde"] }
+gpui = { package = "gpui-ce", version = "0.3.0" }
+gpui_platform = { package = "gpui_ce_platform", version = "0.3.0" }
+gpui_ce_elements = "0.3.0"
+windows = { version = "0.57", features = [
+    "Win32_Foundation",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+] }

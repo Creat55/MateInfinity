@@ -22,17 +22,16 @@ use gpui::{
 };
 use gpui_ce_elements::editable_text::{EditableTextState, StringStorage, TextChanged};
 
-use crate::ipc::SettingsClient;
-use crate::monitor::plugin_manager::plugin_handle::{SafeConfigItem, SafePluginInfo};
-use crate::t;
+use mateinfinity_core::ipc_types::{SafeConfigItem, SafePluginInfo, SettingsClient};
+use mateinfinity_core::t;
 
-use super::icons::{self, svg_icon};
-use super::theme::Palette;
-use super::widgets::{
+use crate::icons::{self, svg_icon};
+use crate::theme::Palette;
+use crate::widgets::{
     card, dirty_dot, pill_tag, primary_button, secondary_button, small_icon_button,
     styled_text_input, toggle_switch,
 };
-use super::{SettingsApp, ToastKind};
+use crate::{SettingsApp, ToastKind};
 
 type CfgKey = (String, String);
 
@@ -817,7 +816,7 @@ pub fn render_plugins_page(
                                     cx.spawn(async move |weak, cx| {
                                         let picked = cx
                                             .background_spawn(async move {
-                                                crate::dialogs::pick_directory(
+                                                mateinfinity_core::dialogs::pick_directory(
                                                     &title,
                                                     Some(initial.as_str()),
                                                 )

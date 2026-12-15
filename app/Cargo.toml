@@ -15,25 +15,20 @@ path = "src/main.rs"
 
 [build-dependencies]
 embed-resource = "3"
-# build.rs 解析 scripts/plugins.mjs 产出的 resources/plugins.json
 serde_json = "1"
 
 [dependencies]
-# 最新社区版 GPUI（GPUI-CE 0.3.0）：内含 windows-manifest；app/build.rs 负责追加嵌入应用图标 ID=1
-gpui = { package = "gpui-ce", version = "0.3.0" }
-gpui_platform = { package = "gpui_ce_platform", version = "0.3.0" }
-gpui_ce_elements = "0.3.0"
+mateinfinity_core = { path = "../core" }
+monitor_plugin_abi = { path = "../monitor_plugin_abi" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 indexmap = { version = "2", features = ["serde"] }
-thiserror = "2.0.18"
-monitor_plugin_abi = { path = "../monitor_plugin_abi" }
+libloading = "0.8"
 windows = { version = "0.57", features = [
     "Win32_Foundation",
     "Foundation_Numerics",
     "Win32_UI_WindowsAndMessaging",
     "Win32_UI_Shell",
-    "Win32_UI_Shell_Common",
     "Win32_Graphics_Gdi",
     "Win32_Graphics_Direct2D",
     "Win32_Graphics_Direct2D_Common",
@@ -43,21 +38,16 @@ windows = { version = "0.57", features = [
     "Win32_Graphics_Dwm",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
+    "Win32_System_ProcessStatus",
     "Win32_System_LibraryLoader",
     "Win32_System_Com",
     "Win32_System_DataExchange",
     "Win32_System_Registry",
     "Win32_System_Variant",
-    "Win32_System_Services",
     "Win32_System_Pipes",
-    "Win32_System_IO",
-    "Win32_System_Memory",
     "Win32_Storage_FileSystem",
     "Win32_Security",
-    "Win32_Security_Authorization",
     "Win32_UI_HiDpi",
     "Win32_UI_Accessibility",
     "Win32_UI_Input_KeyboardAndMouse",
 ] }
-libloading = "0.8"
-sys-locale = "0.3"

@@ -1,23 +1,8 @@
 // =====================================================================
-//  app/src/i18n.rs
+//  core/src/i18n.rs
 //  ---------------------------------------------------------------------
 //  全应用唯一的多语言管理器（I18nManager）+ t! 宏。
-//  GPUI 设置界面、任务栏监控条、系统托盘、系统弹窗、错误提示与所有插件
-//  全部共用这一份 Rust 内存翻译表，零同步、零重复维护。
-//
-//  设计要点：
-//  1. 单例模式（OnceLock），整个进程共享一份翻译数据
-//  2. RwLock 保护，读多写少（翻译查询是高频操作，只在启动/切换语言时写）
-//  3. 降级链：当前语言 → 系统语言 → en-us → key 本身
-//  4. 插件维度隔离：每个插件（含 "main"）有独立的翻译表
-//  5. JSON 扁平化：加载时把嵌套 JSON {"a":{"b":"v"}} → {"a.b":"v"}
-//  6. 大小写不敏感：locale 统一转小写存储和查找
-//
-//  t! 宏用法：
-//    t!("common.save")              → main 插件，无参数
-//    t!("toast.saved", 5)           → main 插件，带 format 参数
-//    t!(weather_plugin, "misc.weekday_0")  → 指定插件，无参数
-//    t!(weather_plugin, "misc.period", x)  → 指定插件，带参数
+//  常驻监控进程、任务栏、托盘、插件与按需 GPUI 设置界面共用这一份实现与 lang/ 数据。
 // =====================================================================
 
 use std::collections::{BTreeSet, HashMap};
@@ -26,21 +11,16 @@ use std::sync::{OnceLock, RwLock};
 
 use serde_json::Value;
 
-/// 回退语言（最终兜底）
 const FALLBACK_LOCALE: &str = "en-us";
 
 /// I18n 全局单例管理器
 pub struct I18nManager {
-    /// plugin_name → locale(小写) → (扁平 key → 翻译值)
     bundles: RwLock<HashMap<String, HashMap<String, HashMap<String, String>>>>,
-    /// 当前语言（小写，如 "zh-cn"）
     current_locale: RwLock<String>,
-    /// 系统语言（小写，首次启动时检测）
     system_locale: String,
 }
 
 impl I18nManager {
-    /// 获取全局单例
     pub fn instance() -> &'static I18nManager {
         static INSTANCE: OnceLock<I18nManager> = OnceLock::new();
         INSTANCE.get_or_init(|| I18nManager {
@@ -50,24 +30,18 @@ impl I18nManager {
         })
     }
 
-    /// 设置当前语言（标准化并小写存储）
     pub fn set_locale(&self, locale: &str) {
         *self.current_locale.write().unwrap() = normalize_locale(locale);
     }
 
-    /// 获取当前语言
     pub fn current_locale() -> String {
         Self::instance().current_locale.read().unwrap().clone()
     }
 
-    /// 获取系统语言
     pub fn system_locale() -> &'static str {
         &Self::instance().system_locale
     }
 
-    /// 遍历所有已加载插件，收集出现过的所有 locale（去重 + 排序）。
-    ///
-    /// 用于语言选择器：只显示 `lang/` 目录里实际存在的语言。
     pub fn available_locales() -> Vec<String> {
         let mgr = Self::instance();
         let bundles = mgr.bundles.read().unwrap();
@@ -80,16 +54,6 @@ impl I18nManager {
         set.into_iter().collect()
     }
 
-    /// 从指定目录加载所有语言文件。
-    ///
-    /// 目录结构：
-    ///   {lang_dir}/
-    ///     main/
-    ///       zh-cn.json
-    ///       en-us.json
-    ///     weather_plugin/
-    ///       zh-cn.json
-    ///     ...
     pub fn load_all(&self, lang_dir: &Path) {
         let mut bundles = self.bundles.write().unwrap();
         bundles.clear();
@@ -104,9 +68,9 @@ impl I18nManager {
             if !path.is_dir() {
                 continue;
             }
-            let plugin_name = match path.file_name().and_then(|n| n.to_str()) {
-                Some(n) => n.to_string(),
-                None => continue,
+            let Some(plugin_name) = path.file_name().and_then(|n| n.to_str()).map(str::to_string)
+            else {
+                continue;
             };
 
             let Ok(lang_files) = std::fs::read_dir(&path) else {
@@ -141,9 +105,6 @@ impl I18nManager {
         }
     }
 
-    /// 翻译查询（核心方法，被 `t!` 宏与 UI/任务栏/托盘/插件共用）。
-    ///
-    /// 降级链：current_locale → system_locale → "en-us" → 返回 key 本身
     pub fn translate(plugin: &str, key: &str) -> String {
         let mgr = Self::instance();
         let bundles = mgr.bundles.read().unwrap();
@@ -162,9 +123,6 @@ impl I18nManager {
         key.to_string()
     }
 
-    /// 判断 `value` 是否等于指定插件的 `key` 在任一已加载语言下的翻译结果。
-    ///
-    /// 仅用于历史 SELECT 配置值的反解迁移（零批量克隆）。
     pub fn matches_any_locale_translation(plugin: &str, key: &str, value: &str) -> bool {
         let mgr = Self::instance();
         let bundles = mgr.bundles.read().unwrap();
@@ -177,7 +135,6 @@ impl I18nManager {
     }
 }
 
-/// 获取 locale 的原生显示名称（每种语言用自身文字书写；未命中返回原 code）。
 pub fn locale_native_name(locale: &str) -> String {
     match locale.to_lowercase().as_str() {
         "zh-cn" => "简体中文".to_string(),
@@ -194,17 +151,6 @@ pub fn locale_native_name(locale: &str) -> String {
     }
 }
 
-// ---------------------------------------------------------------------
-// t! 宏
-// ---------------------------------------------------------------------
-
-/// 多语言翻译宏。
-///
-/// # 用法
-///   `t!("common.save")`                     → main 插件，无参数
-///   `t!("toast.saved", 5)`                  → main 插件，带参数（替换 `{0}`）
-///   `t!(weather_plugin, "misc.weekday_0")`  → 指定插件，无参数
-///   `t!(weather_plugin, "misc.period", x)`  → 指定插件，带参数
 #[macro_export]
 macro_rules! t {
     ($plugin:ident, $key:literal, $($arg:expr),+ $(,)?) => {
@@ -221,7 +167,6 @@ macro_rules! t {
     };
 }
 
-/// 运行时格式化翻译模板：将 `{0}`, `{1}`, ... 替换为实际参数。
 pub fn translate_formatted(plugin: &str, key: &str, args: &[String]) -> String {
     let mut result = I18nManager::translate(plugin, key);
     for (i, arg) in args.iter().enumerate() {
@@ -230,7 +175,6 @@ pub fn translate_formatted(plugin: &str, key: &str, args: &[String]) -> String {
     result
 }
 
-/// 翻译可能带管道分隔参数的 key（格式：`"key|arg0|arg1|..."`）。
 pub fn translate_with_pipe(plugin: &str, key_with_args: &str) -> String {
     if let Some(pipe_pos) = key_with_args.find('|') {
         let (key, args_str) = key_with_args.split_at(pipe_pos);
@@ -240,10 +184,6 @@ pub fn translate_with_pipe(plugin: &str, key_with_args: &str) -> String {
         I18nManager::translate(plugin, key_with_args)
     }
 }
-
-// ---------------------------------------------------------------------
-// 内部工具函数
-// ---------------------------------------------------------------------
 
 fn flatten_json(value: &Value, prefix: &str, out: &mut HashMap<String, String>) {
     match value {
@@ -270,8 +210,6 @@ fn flatten_json(value: &Value, prefix: &str, out: &mut HashMap<String, String>) 
     }
 }
 
-/// 将操作系统或配置返回的各平台语言代码（如 Windows 的 `zh-Hans-CN`、`zh_CN`）
-/// 标准化为规范 locale 键名（如 `zh-cn`、`zh-tw`、`en-us`）。
 pub fn normalize_locale(raw: &str) -> String {
     let lower = raw.to_lowercase().replace('_', "-");
     let trimmed = lower.trim();
@@ -330,12 +268,6 @@ fn detect_system_locale() -> String {
     normalize_locale(&raw)
 }
 
-/// 查找 `lang` 目录路径。
-///
-/// 适配开机自启动（CWD 为 `C:\Windows\system32`）、便携部署、安装包与开发模式：
-/// 1. `<exe_dir>/resources/lang` 或 `<exe_dir>/lang`
-/// 2. `<exe_dir>` 向上回溯（`target/{debug,release}` → 仓库根）寻找 `lang/`、`app/resources/lang/`、`resources/lang/`
-/// 3. 当前工作目录 `lang/` 兜底
 pub fn find_lang_dir() -> Option<PathBuf> {
     if let Ok(exe) = std::env::current_exe() {
         if let Some(exe_dir) = exe.parent() {
@@ -370,4 +302,28 @@ pub fn find_lang_dir() -> Option<PathBuf> {
     }
 
     None
+}
+
+/// 统一初始化 Rust I18nManager（返回规范化后的 locale 及是否需要回写磁盘）。
+pub fn init_from_saved_language(saved_language: &str) -> (String, bool) {
+    let mgr = I18nManager::instance();
+    if let Some(lang_dir) = find_lang_dir() {
+        mgr.load_all(&lang_dir);
+    } else {
+        eprintln!("[i18n] 警告：未找到 lang 目录，将使用原始 key");
+    }
+
+    let mut need_save = false;
+    let locale = if saved_language.is_empty() {
+        need_save = true;
+        I18nManager::system_locale().to_string()
+    } else {
+        let normalized = normalize_locale(saved_language);
+        if normalized != saved_language {
+            need_save = true;
+        }
+        normalized
+    };
+    mgr.set_locale(&locale);
+    (locale, need_save)
 }

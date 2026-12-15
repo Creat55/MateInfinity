@@ -1,14 +1,18 @@
 // =====================================================================
-//  app/src/autostart.rs
+//  core/src/autostart.rs
 //  ---------------------------------------------------------------------
-//  Windows 原生开机自启管理（注册表 HKCU\Software\Microsoft\Windows\CurrentVersion\Run）。
+//  Windows 原生开机自启管理（HKCU\Software\Microsoft\Windows\CurrentVersion\Run）。
+//  指向常驻主程序 MateInfinity.exe；若已启用免 UAC 管理员计划任务，登录后
+//  MateInfinity.exe 会自动免弹窗拉起高权限实例并退出，零多余进程。
 // =====================================================================
+
+use std::path::Path;
 
 use windows::core::w;
 use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS};
 use windows::Win32::System::Registry::{
-    RegCloseKey, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
-    HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_SZ, REG_VALUE_TYPE,
+    RegCloseKey, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW, HKEY,
+    HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_SZ, REG_VALUE_TYPE,
 };
 
 use crate::error::AppError;
@@ -48,8 +52,8 @@ pub fn is_enabled() -> Result<bool, AppError> {
     }
 }
 
-/// 开启或关闭开机自启（写入或删除 Run 注册表项）。
-pub fn set_enabled(enabled: bool) -> Result<(), AppError> {
+/// 开启或关闭开机自启（传入常驻主程序 `MateInfinity.exe` 路径）。
+pub fn set_enabled_for_exe(enabled: bool, monitor_exe: &Path) -> Result<(), AppError> {
     unsafe {
         let mut hkey = HKEY::default();
         let status = RegOpenKeyExW(HKEY_CURRENT_USER, RUN_SUBKEY, 0, KEY_SET_VALUE, &mut hkey);
@@ -58,8 +62,7 @@ pub fn set_enabled(enabled: bool) -> Result<(), AppError> {
         }
 
         let result = if enabled {
-            let exe = std::env::current_exe()?;
-            let quoted = format!("\"{}\"", exe.display());
+            let quoted = format!("\"{}\"", monitor_exe.display());
             let wide: Vec<u16> = quoted.encode_utf16().chain(std::iter::once(0)).collect();
             let bytes = std::slice::from_raw_parts(wide.as_ptr() as *const u8, wide.len() * 2);
             let set_status = RegSetValueExW(hkey, VALUE_NAME, 0, REG_SZ, Some(bytes));

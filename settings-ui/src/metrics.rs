@@ -13,17 +13,16 @@ use std::sync::Arc;
 use gpui::{div, prelude::*, px, Context, FontWeight, IntoElement, SharedString};
 use indexmap::IndexMap;
 
-use crate::config::MetricEnabledState;
-use crate::ipc::SettingsClient;
-use crate::monitor::plugin_manager::plugin_handle::SafePluginInfo;
-use crate::t;
+use mateinfinity_core::config::MetricEnabledState;
+use mateinfinity_core::ipc_types::{SafePluginInfo, SettingsClient};
+use mateinfinity_core::t;
 
-use super::icons;
-use super::theme::Palette;
-use super::widgets::{
+use crate::icons;
+use crate::theme::Palette;
+use crate::widgets::{
     card, card_header, checkbox_row, pill_tag, primary_button, secondary_button, small_icon_button,
 };
-use super::{SettingsApp, ToastKind};
+use crate::{SettingsApp, ToastKind};
 
 pub struct MetricsPage {
     pub plugins: Vec<SafePluginInfo>,

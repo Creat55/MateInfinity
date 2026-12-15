@@ -43,15 +43,12 @@
     "licenses_permissive_section": "Other Dependencies",
     "language_title": "Language",
     "language_desc": "Switch UI language (defaults to system language on first launch)",
-    "sensor_service_title": "Hardware Sensor Service (PawnIO)",
-    "sensor_service_desc": "Install a read-only system service to read CPU temp & power without admin privileges (one-time UAC only)",
-    "sensor_status_running": "Running (No UAC)",
-    "sensor_status_stopped": "Stopped",
-    "sensor_status_not_installed": "Not Installed",
-    "sensor_status_driver_missing": "PawnIO Driver Missing",
-    "sensor_btn_install": "Enable",
-    "sensor_btn_start": "Start",
-    "sensor_btn_uninstall": "Uninstall",
+    "admin_launch_title": "Run as Administrator (No UAC)",
+    "admin_launch_desc": "One-time UAC setup via Task Scheduler to read PawnIO CPU temp & power directly with zero extra process",
+    "admin_status_active": "Elevated (No UAC)",
+    "admin_status_elevated": "Running Elevated",
+    "admin_status_pending": "Pending Restart",
+    "admin_status_standard": "Standard User",
     "footer": "Built with GPUI · Rust"
   },
   "display": {
@@ -153,8 +150,8 @@
     "plugins_partial": "Saved {0}, failed {1}",
     "align_load_failed": "Failed to load align config: {0}",
     "language_changed": "Language changed",
-    "sensor_service_installed": "Hardware sensor service enabled; CPU temp & power now work without UAC",
-    "sensor_service_uninstalled": "Hardware sensor service uninstalled"
+    "admin_launch_enabled": "Elevated no-UAC launch enabled, restarting monitor",
+    "admin_launch_disabled": "Elevated launch disabled, restarting as standard user"
   },
   "dialog": {
     "plugin_error_title": "Plugin load failed ({0})",
