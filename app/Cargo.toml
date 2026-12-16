@@ -1,6 +1,6 @@
 [package]
 name = "mateinfinity"
-version = "1.0.0"
+version = "1.0.1"
 description = "Mate∞（MateInfinity）"
 authors = ["Creat.wu"]
 edition = "2021"
@@ -47,6 +47,7 @@ windows = { version = "0.57", features = [
     "Win32_System_Pipes",
     "Win32_Storage_FileSystem",
     "Win32_Security",
+    "Win32_Security_Authorization",
     "Win32_UI_HiDpi",
     "Win32_UI_Accessibility",
     "Win32_UI_Input_KeyboardAndMouse",

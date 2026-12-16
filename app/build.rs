@@ -208,7 +208,7 @@ fn fallback_copy_plugins(out: &Path) {
     let manifest_path = out.join(MANIFEST_FILE);
     let Ok(text) = fs::read_to_string(&manifest_path) else {
         println!(
-            "cargo:warning=未找到插件清单 resources/{MANIFEST_FILE}，跳过插件兜底复制（打包时由 scripts/plugins.mjs 生成）"
+            "cargo:warning=未找到插件清单 resources/{MANIFEST_FILE}，跳过插件兜底复制（打包时由 cargo xtask plugins build 生成）"
         );
         return;
     };
@@ -245,7 +245,7 @@ fn fallback_copy_plugins(out: &Path) {
         let src = profile_dir.join(file);
         println!("cargo:rerun-if-changed={}", src.display());
         if !src.exists() {
-            println!("cargo:warning=兜底复制跳过 {}：产物不存在，请先运行 node scripts/plugins.mjs build <profile>", src.display());
+            println!("cargo:warning=兜底复制跳过 {}：产物不存在，请先运行 cargo xtask plugins build <profile>", src.display());
             continue;
         }
         match fs::copy(&src, out.join(file)) {

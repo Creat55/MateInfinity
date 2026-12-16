@@ -4,13 +4,13 @@
 
 # Mate∞ (MateInfinity)
 
-**An Ultra-Lightweight Pure-Rust Windows Taskbar Monitor & Productivity Bar**
+**A 100% Pure-Rust Ultra-Lightweight Windows Taskbar Monitor & Productivity Bar**
 
-Zero WebView · Native Win11 Start-Left Docking · Hot-Pluggable Plugins · ~4.6 MB Idle RAM
+Zero Node.js · Zero WebView · Native Win11 Start-Left Docking · Hot-Pluggable Plugins · ~4.6 MB Idle RAM
 
 [![Release](https://img.shields.io/github/v/release/Creat55/MateInfinity?style=flat-square&color=18a058)](https://github.com/Creat55/MateInfinity/releases)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-0078D6?style=flat-square&logo=windows)](https://github.com/Creat55/MateInfinity/releases)
-[![Rust](https://img.shields.io/badge/Built%20with-Pure%20Rust%20%2B%20GPUI--CE-DEA584?style=flat-square&logo=rust)](https://www.rust-lang.org/)
+[![Rust](https://img.shields.io/badge/100%25%20Pure-Rust%20%2B%20GPUI--CE-DEA584?style=flat-square&logo=rust)](https://www.rust-lang.org/)
 [![Memory](https://img.shields.io/badge/Idle%20Memory-~4.6%20MB-63e2b7?style=flat-square)](#performance--resource-footprint)
 
 [简体中文](README.md) | **English**
@@ -31,26 +31,33 @@ Zero WebView · Native Win11 Start-Left Docking · Hot-Pluggable Plugins · ~4.6
 
 ---
 
-## Why Mate∞?
+## Architecture Highlights
 
-- **Natively Docked to the Left of the Windows 11 Start Button**
-  - Most Windows monitors either crowd the bottom-right system tray or float over the taskbar as a top-most overlay that flickers, breaks in full-screen apps, or fights Z-order.
-  - Mate∞ attaches directly as a native Win32 child window inside `Shell_TrayWnd`, automatically anchoring **to the left of the centered Windows 11 Start button** (`icons` mode) while also supporting classic/left-aligned taskbars (`tray` mode) with full multi-DPI and display-change tracking.
-- **Pure Rust Three-Crate Lightweight Architecture**
-  - Zero Electron, zero Tauri, zero WebView2: the resident monitor `MateInfinity.exe` has **zero GPUI dependency** (**1.10 MB** binary) and uses software-rasterized Direct2D so it never pulls 180 MB+ GPU shader driver stacks into memory.
-  - The Settings app (`MateInfinitySettings.exe`, powered by **GPUI-CE**) runs as an on-demand separate process — closing the settings window exits the process and **reclaims 100% of its RAM and VRAM**.
-- **Single-Process UAC-Free CPU Temperature via PawnIO**
-  - Dynamically loads SHA-256-verified official signed PawnIO (LGPL-2.1) modules supporting Intel and AMD Zen 1–5 (including Ryzen 5000/7000/9000) package temperature and RAPL power telemetry.
-  - Enable **Elevated Launch (No UAC)** once in **Settings → About** to register a Windows Task Scheduler job: **one single process, zero extra background service, and zero UAC prompts thereafter**.
-- **True Hot-Pluggable C ABI Plugins & Unified i18n**
-  - Disabling all metrics of a plugin automatically unloads its DLL and worker threads on the fly; re-enabling hot-loads it without restarting.
-  - Unified Rust `i18n` engine (English / 简体中文) with instant live language switching.
+Engineered from the ground up in pure Rust for always-on Windows desktop residency, avoiding the memory and runtime bloat of Electron, Tauri, and WebView2:
+
+1. **Three-Crate Lightweight Split & Process-Level Resource Isolation**
+   - **`core/` (`mateinfinity_core`)**: Shared config persistence, unified Rust `i18n`, startup registration, UAC-free Task Scheduler elevation, Named Pipe IPC protocol, and native Windows dialogs.
+   - **`app/` (`MateInfinity.exe`, resident monitor — 1.10 MB)**: **Zero GPUI and zero WebView dependencies** (only 7 direct crates), ultra-compact footprint and ~4s incremental release rebuilds.
+   - **`settings-ui/` (`MateInfinitySettings.exe`, on-demand Settings UI)**: Powered by **GPUI-CE** as a separate process — spawned on demand when opening Settings and **exits cleanly on close, reclaiming 100% of RAM and VRAM**.
+2. **Native Win32 Taskbar Child Window (Docked Left of the Win11 Start Button)**
+   - Embeds directly inside `Shell_TrayWnd` as a native Win32 child window — eliminating floating-overlay flicker, full-screen overlap bugs, and Z-order fights.
+   - Automatically detects free taskbar real estate: docks **directly to the left of the centered Windows 11 Start button** (`icons` mode) or left of the system tray on classic/left-aligned taskbars (`tray` mode), dynamically tracking DPI, monitor, and taskbar changes via WinEvent hooks.
+3. **Software-Rasterized Direct2D + Startup Working-Set Trim**
+   - Explicitly creates `ID2D1DCRenderTarget` with `D2D1_RENDER_TARGET_TYPE_SOFTWARE`, preventing the resident monitor from pulling 180 MB+ GPU shader driver stacks (`nvwgf2umx.dll` / `nvgpucomp64.dll`) into memory.
+   - Performs a one-time post-startup `K32EmptyWorkingSet` trim to release cold driver-discovery pages while keeping hot rendering pages resident — slashing Task Manager memory from 60+ MB down to **~4.6 MB**.
+4. **Single-Process UAC-Free Elevation (Zero Extra Background Service)**
+   - No secondary Windows service process cluttering Task Manager. Enable **Elevated Launch (No UAC)** once in **Settings → About** to register a Windows Task Scheduler interactive job — **one single UAC prompt on setup, zero prompts thereafter**, granting direct PawnIO access for CPU temperature & power.
+5. **Persistent Named Pipe IPC & Cross-Integrity Security**
+   - Uses a persistent, reused local Named Pipe (`PIPE_REJECT_REMOTE_CLIENTS`) with a tailored SDDL security descriptor (`Medium+` integrity same-user access), allowing non-elevated and elevated processes to communicate reliably with zero pipe-recreation race gaps.
+6. **100% Pure Rust Tooling (Zero Node.js / Zero Frontend Stack)**
+   - Built-in Cargo `xtask` workspace binary handles plugin discovery, building, SHA-256 manifest verification, and portable zip packaging — only a Rust toolchain is needed from source to release.
+   - Single unified Rust `i18n` engine (English / 简体中文) shared across host, settings UI, and all plugins with instant live switching.
 
 ---
 
 ## Performance & Resource Footprint
 
-> Measured via Windows Performance Counters on Windows 11 x64 (AMD Ryzen 7 5700X 16T + RTX 2070 SUPER) with all 5 core plugins active (`sysinfo`, `nvml`, `weather`, `clipboard`, `music_player`).
+> Measured via Windows Performance Counters on Windows 11 x64 (AMD Ryzen 7 5700X 16T + RTX 2070 SUPER) with all core plugins active (`sysinfo`, `nvml`, `weather`, `clipboard`, `music_player`).
 
 | Metric | Resident Idle | Streaming Lossless Music + 30fps FFT Spectrum | Settings Window Closed |
 | --- | :---: | :---: | :---: |
@@ -61,42 +68,70 @@ Zero WebView · Native Win11 Start-Left Docking · Hot-Pluggable Plugins · ~4.6
 
 ---
 
-## Highlight: Enhanced Clipboard (`clipboard_plugin`)
+## Plugin System Highlights
 
-Instead of popping up a huge modal window that steals focus and covers your editor, Mate∞ integrates a native, zero-interruption clipboard history right into the taskbar:
+Every monitoring and productivity feature lives in an independently compiled `cdylib` DLL — the host hardcodes zero hardware or feature logic:
 
-- **In-Place `Ctrl+V` Taskbar Browsing**
-  - Regular `Ctrl+C` / `Ctrl+X` pushes entries silently in the background; completely hidden when idle.
-  - Hold `Ctrl` and tap `V` repeatedly to cycle through history right on the taskbar (`1/N → 2/N → 3/N …`), tap `Shift+V` to step back, `Esc` to cancel, and release `Ctrl` to paste immediately — your eyes and focus never leave the active app.
-- **Strict LIFO (Last-In, First-Out) Stack Semantics**
-  - Index 0 is always your latest copy. Browsing and pasting older entries **never reorders or scrambles the stack**; only a real new `Ctrl+C` deduplicates and promotes an item to the top.
-  - Configurable stack capacity (default 30, range 5–100) and byte budget (16–256 MiB) with automatic bottom eviction.
-- **Multi-Format Fidelity & Live Taskbar Image Thumbnails**
-  - Preserves plain text, HTML / RTF rich text, file lists (`CF_HDROP`), and bitmap images (`CF_DIB` / `CF_DIBV5`).
-  - Image entries render crisp aspect-ratio-preserved live thumbnails directly inside the taskbar slot.
-- **Smart Cut vs. Copy Detection**
-  - Detects both `Ctrl+X` and `Preferred DropEffect (MOVE)`, highlighting cut items with a `✂` badge and accent color, with optional safe move-to-Recycle-Bin cleanup after pasting cut files.
-- **Native Windows & RDP (`rdpclip`) Compatibility + Privacy Safeguards**
-  - Strictly uses a safe format allow-list without enumerating unknown OLE delayed-rendering formats, ensuring seamless compatibility with **Remote Desktop (`mstsc` / `rdpclip`)**.
-  - Skips `EmptyClipboard` when the system clipboard already holds the target entry, preserving native/RDP handles.
-  - Respects password-manager privacy flags (`ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory = 0`).
-  - Inherits the existing system clipboard on startup and hands the latest top entry back on shutdown so nothing is ever lost.
+- **Three Coexisting Stable C ABIs (`monitor_plugin_abi`)**
+  - **ABI v1 (Structured Metrics)**: `label + value + unit` with severity levels for CPU / GPU / network / disk telemetry.
+  - **ABI v2 (Rich Text & Configurable Cells)**: Multi-row text with emoji & alignment control, alert coloring, custom `m×n` grid requests, typed settings, and dynamic auto-hiding (returning `null` hides the tile).
+  - **ABI v3 (Custom Direct2D Drawing & Input Subscriptions)**: Host-provided Direct2D render function table (text/rect/line/clip/bitmap) plus global keyboard hook and clipboard change subscriptions for rich taskbar experiences like live thumbnails and audio spectrum visualizers.
+- **Forward/Backward Binary Compatibility via Size Negotiation**
+  - Structs only append fields at the tail; optional `plugin_info_size()` export lets the host safely negotiate struct layouts across older/newer DLLs without out-of-bounds reads.
+- **True Runtime Hot-Plug & Zero-Leak Unloading**
+  - Toggling off all metrics of a plugin triggers background `plugin_shutdown` + `FreeLibrary`, immediately reclaiming its DLL memory and worker threads; toggling back on hot-loads it without restarting.
+- **Declarative On-Demand Input Hooks & Fault Isolation**
+  - Global keyboard/clipboard hooks are only installed when an active plugin declares `INPUT_KEYBOARD` / `INPUT_CLIPBOARD`.
+  - Every `extern "C"` boundary is wrapped in `catch_unwind`, backed by a host-side LIVE dispatch gate that isolates faulty plugins automatically without crashing the taskbar monitor.
+- **Manifest & SHA-256 Integrity Verification**
+  - `cargo xtask` derives plugins directly from `cargo metadata` and generates `resources/plugins.json` with version, size, SHA-256, and build profile assertions — preventing debug/release mismatches or stale DLLs.
 
 ---
 
-## Built-In Plugins (v1.0 Release)
+## Built-In Plugins & Highlights (v1.0.1 Release)
 
-The v1.0 portable release ships with **7 production-ready plugins** (two experimental plugins, `email_monitor_plugin` and `smzdm_plugin`, remain in source and can be opted in with `--all`):
+The v1.0.1 portable release includes **6 battle-tested production plugins** (two experimental plugins, `email_monitor_plugin` and `smzdm_plugin`, remain in source and can be opted in with `--all`):
 
-| Plugin | Default | Capabilities |
+| Plugin | Default | Summary |
 | --- | :---: | --- |
-| `sysinfo_plugin` | Enabled | CPU usage / package temp / power / frequency, RAM, live network up/down speed, disk I/O & temp (PawnIO sensors) |
-| `nvml_plugin` | Enabled | NVIDIA GPU temperature, power, utilization, and VRAM (multi-GPU support) |
-| `amdgpu_plugin` | Auto-detect | AMD GPU utilization, temperature, VRAM, and power (silently skipped when no AMD GPU is present) |
-| `weather_plugin` | Enabled | Rolling multi-day & period weather forecast via Open-Meteo / wttr.in |
-| `clipboard_plugin` | Enabled | Strict LIFO clipboard stack, in-place taskbar `Ctrl+V` browsing, live image thumbnails, cut detection, and RDP compatibility |
-| `music_player_plugin` | Enabled | **Low-memory streaming audio player**: fixed 2 MiB lock-free SPSC ring buffer, 256 KiB sequential read-ahead, polyphase windowed-sinc anti-aliasing resampler, ID3/FLAC/MP4 tag parsing, and 32-band live spectrum/waveform visualizer (`mp3/wav/flac/ogg/m4a/aac`) |
-| `mic_camera_monitor` | Opt-in | Real-time microphone & camera privacy indicator (registry-only without triggering hardware LEDs, lazy process-snapshot filtering against crashed zombie entries, merged dual-device `📷🎤` indicator with severity highlighting) |
+| `sysinfo_plugin` | Enabled | System telemetry & PawnIO CPU package temp/power sensors |
+| `nvml_plugin` | Enabled | Multi-GPU NVIDIA temperature, power, VRAM & utilization |
+| `clipboard_plugin` | Enabled | Focus-free in-place taskbar `Ctrl+V` LIFO clipboard stack |
+| `music_player_plugin` | Enabled | ~2.3 MB streaming lossless music player + live FFT spectrum |
+| `weather_plugin` | Enabled | Dual-source Open-Meteo / wttr.in rolling forecast |
+| `mic_camera_monitor` | Opt-in | LED-free, zombie-filtered mic & camera privacy alert |
+
+### 1. System & Hardware Sensors (`sysinfo_plugin`)
+- **Complete Telemetry**: CPU usage, package temp, RAPL power, live clock frequency, RAM used/total/percent, auto-scaling network up/down speeds, plus disk I/O and drive temperature.
+- **Clean-Room PawnIO Integration**: Pure Win32 IOCTL client loading official signed LGPL-2.1 modules from `resources/pawnio/` with strict FIPS 180-4 SHA-256 verification — covering **Intel Family 6** and **AMD Family 0x10–0x1A (Zen 1–5 / Ryzen 5000·7000·9000)**.
+- **Graceful Degradation**: Never fabricates `0°C` when sensors are unavailable; handles 32-bit RAPL wraparound and sleep/resume gaps; controller allow-list protects drives during SMART temperature reads.
+
+### 2. NVIDIA GPU Monitor (`nvml_plugin`)
+- **True Unloadable DriverStore Loading**: Prefers the real `nvml.dll` inside Windows `DriverStore` over the `System32` stub (which pins itself permanently in memory), allowing clean `FreeLibrary` unloading when GPU metrics are turned off.
+- **Multi-GPU & Robust Sanitization**: Supports up to 5 GPUs automatically; filters `u32::MAX` driver sentinels and out-of-range spikes; deduplicates fetch error logs per GPU.
+
+### 3. Enhanced Clipboard (`clipboard_plugin`)
+- **In-Place `Ctrl+V` Taskbar Browsing — Zero Modal Popups**: Completely hidden when idle; hold `Ctrl` and tap `V` repeatedly to browse history right inside the taskbar (`1/N → 2/N → …`), `Shift+V` to step back, `Esc` to cancel, and release `Ctrl` to paste without stealing focus.
+- **Strict LIFO Stack That Never Scrambles**: Index 0 is always your latest copy; pasting an older item **never reorders the stack** — only an actual new `Ctrl+C` deduplicates and promotes it to the top. Configurable capacity (default 30, 5–100) and byte budget (16–256 MiB).
+- **Multi-Format Fidelity + Live Taskbar Thumbnails**: Preserves plain text, HTML/RTF rich text, file lists (`CF_HDROP`), and images (`CF_DIB` / `CF_DIBV5`), rendering aspect-ratio-correct live thumbnails directly inside the taskbar.
+- **Smart Cut vs. Copy Detection**: Tracks `Ctrl+X` and `Preferred DropEffect (MOVE)`, highlights cut items with `✂`, and optionally moves pasted cut source files safely to the Recycle Bin.
+- **Native Windows, RDP (`rdpclip`) & Privacy Compatibility**: Allow-listed format reading avoids triggering unknown OLE delayed renders; skips `EmptyClipboard` when content already matches; respects password-manager exclusion flags; seamlessly hands off clipboard state on startup and shutdown.
+
+### 4. Low-Memory Streaming Music Player (`music_player_plugin`)
+- **~2.3 MB Constant RAM (Down from 100 MB+)**: Replaces whole-track decoding with a fixed **2.0 MiB lock-free SPSC ring buffer** (~5.9s buffered). Plays 2-hour lossless FLAC tracks with zero truncation and `< 20ms` track-switch latency.
+- **Gentle Disk I/O & Power Management**: `256 KiB` sequential `BufReader` + **5.0s high / 2.0s low watermark** burst decoding (0 disk I/O and 0 CPU when paused); lazy WASAPI stream creation with automatic session release after 10s idle.
+- **Audiophile Pipeline & Visualizers**:
+  - Streaming 32/48-tap Blackman-windowed polyphase sinc anti-aliasing resampler (`-80 dB` stopband) with seamless seek-and-resume across RDP/Bluetooth sample-rate switches.
+  - Parses embedded ID3 / FLAC / VorbisComment / MP4 `Artist - Title` metadata; strict multi-track `track_id` filtering; ITU 5.1-to-stereo downmix; soft-knee peak limiter & 6ms click-free volume ramp.
+  - 32-band tilted FFT spectrum with Peak Hold & hysteresis-locked real waveform oscilloscope; supports `mp3 / wav / flac / ogg / oga / m4a / aac` and no-immediate-repeat shuffle wraparound.
+
+### 5. Microphone & Camera Privacy Monitor (`mic_camera_monitor`)
+- **Registry-Only Monitoring (Never Triggers Camera LED)**: Reads Windows `CapabilityAccessManager` without opening any audio/video devices; stays completely invisible when no device is in use.
+- **Lazy Process Snapshot Eliminates Zombie False Positives**: Validates `LastUsedTimeStart > 0 && LastUsedTimeStop == 0` plus per-app consent, and lazily checks `TH32CS_SNAPPROCESS` when a Win32 entry appears active — filtering out stale registry leftovers from crashed or force-killed apps.
+- **Merged Dual-Device Alerts & Severity Coloring**: Merges simultaneous camera + mic usage by the same app into a single prioritized `📷🎤` alert; highlights camera usage in red (`level = 2`) and mic-only in amber (`level = 1`), with `(1/N)` pagination when multiple apps are active.
+
+### 6. Multi-Source Weather (`weather_plugin`)
+- **Open-Meteo + wttr.in Dual Sources**: API-key-free dual weather providers with rolling current, period, and multi-day forecasts, configurable city & text alignment, and resilient parsing that degrades gracefully on malformed responses.
 
 ---
 
@@ -104,7 +139,7 @@ The v1.0 portable release ships with **7 production-ready plugins** (two experim
 
 ### 1. Download & Run (Portable)
 
-1. Download `MateInfinity-v1.0.0-windows-x64.zip` from [Releases](https://github.com/Creat55/MateInfinity/releases).
+1. Download `MateInfinity-v1.0.1-windows-x64.zip` from [Releases](https://github.com/Creat55/MateInfinity/releases).
 2. Extract anywhere (keep `MateInfinity.exe`, `MateInfinitySettings.exe`, and `resources/` in the same folder).
 3. Launch **`MateInfinity.exe`**. The monitor bar appears immediately to the left of your Windows 11 Start button, along with a system tray icon.
 
@@ -125,31 +160,40 @@ The v1.0 portable release ships with **7 production-ready plugins** (two experim
 
 ---
 
-## Building from Source
+## Building from Source (100% Pure Rust)
 
 ### Prerequisites
 
 - Windows 10 / 11 (x64)
-- Stable Rust toolchain (with Rust `edition 2024` support)
-- Node.js (only for running `scripts/plugins.mjs` and the release packager — zero npm dependencies or WebView2 needed)
+- Stable Rust toolchain (with Rust `edition 2024` support) — **Zero Node.js, zero npm, zero WebView2**
 
-### Clone & Build
+### Clone Repository
 
 ```powershell
 # Clone repository with all plugin submodules
 git clone --recurse-submodules https://github.com/Creat55/MateInfinity.git
 cd MateInfinity
 
-# Check and run full workspace unit tests
-cargo check --workspace
-cargo test --workspace
-
-# Build all 7 release plugins + host + settings UI and create portable zip
-node scripts/package-release.mjs
-# Output: dist/MateInfinity-v1.0.0-windows-x64.zip
+# Sync submodules after pulling updates
+git pull
+git submodule update --init --recursive
 ```
 
-> For iterative builds, run `node scripts/plugins.mjs build release` (pass `--all` to include experimental plugins) and `cargo build --release -p mateinfinity -p mateinfinity_settings`.
+### Build & Packaging Commands
+
+| Task | Command | Notes |
+| --- | --- | --- |
+| **One-command release zip** | `cargo xtask package` | Builds all 6 release plugins + `MateInfinity.exe` + `MateInfinitySettings.exe` → `dist/MateInfinity-v1.0.1-windows-x64.zip` + SHA-256 |
+| **Workspace type-check** | `cargo check --workspace` | Checks `core`, `app`, `settings-ui`, `xtask`, and all plugins |
+| **Workspace unit tests** | `cargo test --workspace` | Runs all host and plugin unit tests |
+| **Build & sync plugins (Release)** | `cargo xtask plugins build release` | Builds the 6 default release plugins and updates/verifies `app/resources/plugins.json` & `target/release/resources/` |
+| **Build & sync plugins (Debug)** | `cargo xtask plugins build debug` | Debug plugin build & sync |
+| **Include experimental plugins** | `cargo xtask plugins build release --all` | Also builds `email_monitor_plugin` & `smzdm_plugin` (`package` accepts `--all` too) |
+| **Build host & settings only** | `cargo build --release -p mateinfinity -p mateinfinity_settings` | Fast iterative release build (~4s incremental for `mateinfinity`) |
+| **Verify plugin manifest** | `cargo xtask plugins verify release` | Verifies DLLs, sizes, SHA-256, and profile match `cargo metadata` |
+| **List derived plugins** | `cargo xtask plugins list` | Prints derived plugin crates and DLL names |
+
+> **Note**: If `target\release\MateInfinity.exe` is currently running on your taskbar, exit it from the tray menu before running `cargo xtask package` so Windows releases the executable file lock.
 
 ---
 
@@ -159,10 +203,10 @@ node scripts/package-release.mjs
 core/                 mateinfinity_core: shared config, unified Rust i18n, autostart, UAC-free task scheduler, IPC, native dialogs
 app/                  MateInfinity.exe: GPUI-free resident taskbar monitor host (Win32 child window, software D2D, tray, plugin host)
 settings-ui/          MateInfinitySettings.exe: on-demand GPUI-CE settings UI process
+xtask/                Pure-Rust build, plugin sync/verify, and portable release packager
 monitor_plugin_abi/   Backward-compatible C ABI shared by host and plugins (v1 / v2 / v3)
 plugins/*             Independent submodule plugins compiled as runtime-loaded cdylib DLLs
 lang/                 Unified i18n JSON files (auto-synced during build)
-scripts/              Plugin build/verify script (plugins.mjs) and release packager (package-release.mjs)
 docs/                 Architecture docs, troubleshooting notes, and preview screenshot
 ```
 

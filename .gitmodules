@@ -13,9 +13,6 @@
 [submodule "mic_camera_monitor"]
 	path = plugins/mic_camera_monitor
 	url = https://github.com/Creat55/matex-plugin-mic-camera-monitor.git
-[submodule "amdgpu_plugin"]
-	path = plugins/amdgpu_plugin
-	url = https://github.com/Creat55/matex-plugin-amdgpu.git
 [submodule "email_monitor_plugin"]
 	path = plugins/email_monitor_plugin
 	url = https://github.com/Creat55/matex-plugin-email-monitor.git

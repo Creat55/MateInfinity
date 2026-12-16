@@ -11,7 +11,7 @@ MateX（产品名 MateInfinity / 品牌名 Mate∞）：纯 Rust + GPUI（社区
 ## 构建与验证
 
 - 主程序与设置 UI：仓库根目录执行 `cargo check --workspace` / `cargo test --workspace`（验证通过的最低标准）。
-- 发布构建：`cargo build --release -p mateinfinity -p mateinfinity_settings`；插件构建与同步：`node scripts/plugins.mjs build <debug|release>`（将插件 DLL 与清单同步到 `app/resources` 及对应构建目录）。
+- 发布构建：`cargo build --release -p mateinfinity -p mateinfinity_settings`；插件构建与同步：`cargo xtask plugins build <debug|release>`（纯 Rust `xtask`，零 Node.js 依赖，将插件 DLL 与清单同步到 `app/resources` 及对应构建目录）；一键打包便携版：`cargo xtask package`。
 - 资源同步：`app/build.rs` 负责把根目录 `lang/` 同步到 `app/resources/lang` 与 `<target>/<profile>/resources/lang`、嵌入 Windows 清单与应用图标，并在需要时兜底复制插件 DLL，均属构建产物。
 - 验证只做必要范围，不为了让检查通过而放宽 lint/警告。
 

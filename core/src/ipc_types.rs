@@ -13,8 +13,8 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use windows::core::{w, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{
-    CloseHandle, GetLastError, ERROR_PIPE_BUSY, GENERIC_READ, GENERIC_WRITE, HANDLE,
-    INVALID_HANDLE_VALUE,
+    CloseHandle, GetLastError, ERROR_FILE_NOT_FOUND, ERROR_PIPE_BUSY, GENERIC_READ, GENERIC_WRITE,
+    HANDLE, INVALID_HANDLE_VALUE,
 };
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, ReadFile, WriteFile, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_NONE, OPEN_EXISTING,
@@ -199,18 +199,36 @@ impl SettingsClient {
 
     fn call(&self, req: &IpcRequest) -> Result<IpcResponse, String> {
         let pipe_h = HSTRING::from(CONTROL_PIPE_NAME);
-        let pipe = open_client_pipe(&pipe_h)?;
         let payload = serde_json::to_vec(req).map_err(|e| e.to_string())?;
-        let res = (|| -> Result<IpcResponse, String> {
-            write_frame(pipe, &payload)?;
-            let resp_bytes =
-                read_frame(pipe).ok_or_else(|| "IPC response truncated".to_string())?;
-            serde_json::from_slice::<IpcResponse>(&resp_bytes).map_err(|e| e.to_string())
-        })();
-        unsafe {
-            let _ = CloseHandle(pipe);
+        let mut last_err = String::new();
+        for attempt in 0..3 {
+            let pipe = match open_client_pipe(&pipe_h) {
+                Ok(h) => h,
+                Err(e) => {
+                    last_err = e;
+                    continue;
+                }
+            };
+            let res = (|| -> Result<IpcResponse, String> {
+                write_frame(pipe, &payload)?;
+                let resp_bytes =
+                    read_frame(pipe).ok_or_else(|| "IPC response truncated".to_string())?;
+                serde_json::from_slice::<IpcResponse>(&resp_bytes).map_err(|e| e.to_string())
+            })();
+            unsafe {
+                let _ = CloseHandle(pipe);
+            }
+            match res {
+                Ok(resp) => return Ok(resp),
+                Err(e) => {
+                    last_err = e;
+                    if attempt < 2 {
+                        std::thread::sleep(std::time::Duration::from_millis(15));
+                    }
+                }
+            }
         }
-        res
+        Err(last_err)
     }
 
     pub fn app_info(&self) -> AppInfo {
@@ -231,7 +249,11 @@ impl SettingsClient {
     pub fn get_plugins_localized(&self) -> Vec<SafePluginInfo> {
         match self.call(&IpcRequest::GetPluginsLocalized) {
             Ok(IpcResponse::Plugins(v)) => v,
-            _ => Vec::new(),
+            Ok(_) => Vec::new(),
+            Err(e) => {
+                eprintln!("[ipc-client] GetPluginsLocalized failed: {e}");
+                Vec::new()
+            }
         }
     }
 
@@ -354,7 +376,8 @@ impl SettingsClient {
 }
 
 fn open_client_pipe(pipe_h: &HSTRING) -> Result<HANDLE, String> {
-    for _ in 0..5 {
+    let mut last_err = 0u32;
+    for attempt in 0..25 {
         let res = unsafe {
             CreateFileW(
                 pipe_h,
@@ -370,15 +393,20 @@ fn open_client_pipe(pipe_h: &HSTRING) -> Result<HANDLE, String> {
             Ok(h) if !h.is_invalid() && h != INVALID_HANDLE_VALUE => return Ok(h),
             _ => {
                 let err = unsafe { GetLastError() };
+                last_err = err.0;
                 if err == ERROR_PIPE_BUSY {
                     unsafe {
                         let _ = WaitNamedPipeW(pipe_h, 500);
                     }
+                } else if err == ERROR_FILE_NOT_FOUND {
+                    // 宿主重启/初始化瞬间或极端调度间隙短暂退避重试，避免设置页空列表
+                    let backoff_ms = if attempt < 5 { 10 } else { 25 };
+                    std::thread::sleep(std::time::Duration::from_millis(backoff_ms));
                 } else {
                     return Err(format!("Cannot connect to monitor service (err={})", err.0));
                 }
             }
         }
     }
-    Err("Monitor IPC pipe busy".to_string())
+    Err(format!("Monitor IPC pipe unavailable (last_err={last_err})"))
 }
