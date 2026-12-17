@@ -1,16 +1,27 @@
-// settings-ui/build.rs — 嵌入 MateInfinitySettings 图标与版本信息
+// settings-ui/build.rs — 同步多语言目录到 <target>/<profile>/resources/lang
+// 并嵌入 MateInfinitySettings 图标与版本信息
 // （Windows 清单已由 gpui-ce 的 windows-manifest 特性嵌入）
 
-use std::{env, fs, path::PathBuf};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+};
 
 fn main() {
     println!("cargo:rerun-if-changed=../app/icons/icon.ico");
+    println!("cargo:rerun-if-changed=../lang");
+
+    let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
+    let lang_src = manifest_dir.join("..").join("lang");
+    emit_rerun_recursive(&lang_src);
+    if let Some(profile_dir) = target_profile_dir() {
+        sync_dir_clean(&lang_src, &profile_dir.join("resources").join("lang"));
+    }
 
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
 
-    let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
     let icon_path = manifest_dir.join("..").join("app").join("icons").join("icon.ico");
     let icon_escaped = icon_path.to_string_lossy().replace('\\', "\\\\");
@@ -56,4 +67,56 @@ END
     embed_resource::compile(&rc_path, embed_resource::NONE)
         .manifest_required()
         .expect("编译设置界面资源失败");
+}
+
+fn target_profile_dir() -> Option<PathBuf> {
+    let out_dir = env::var_os("OUT_DIR")?;
+    PathBuf::from(out_dir)
+        .ancestors()
+        .nth(3)
+        .map(Path::to_path_buf)
+}
+
+fn emit_rerun_recursive(dir: &Path) {
+    if !dir.is_dir() {
+        return;
+    }
+    println!("cargo:rerun-if-changed={}", dir.display());
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            emit_rerun_recursive(&path);
+        } else {
+            println!("cargo:rerun-if-changed={}", path.display());
+        }
+    }
+}
+
+fn sync_dir_clean(src: &Path, dst: &Path) {
+    if !src.is_dir() {
+        return;
+    }
+    let _ = fs::remove_dir_all(dst);
+    copy_dir_recursive(src, dst);
+}
+
+fn copy_dir_recursive(src: &Path, dst: &Path) {
+    if fs::create_dir_all(dst).is_err() {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(src) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let dest = dst.join(entry.file_name());
+        if path.is_dir() {
+            copy_dir_recursive(&path, &dest);
+        } else {
+            let _ = fs::copy(&path, &dest);
+        }
+    }
 }

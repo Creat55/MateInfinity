@@ -364,6 +364,14 @@ fn cmd_plugins_sync(root: &Path, profile: &str, include_all: bool) -> Result<(),
     }
     let _ = fs::copy(&manifest_path, profile_res_dir.join(MANIFEST_NAME));
 
+    // 同步多语言目录到 app/resources/lang 与 <target>/<profile>/resources/lang，
+    // 避免只重编插件或设置页时目标目录残留旧版 JSON 导致新配置项显示原始 i18n key。
+    let lang_src = root.join("lang");
+    if lang_src.is_dir() {
+        sync_dir_clean(&lang_src, &resources_dir.join("lang"))?;
+        sync_dir_clean(&lang_src, &profile_res_dir.join("lang"))?;
+    }
+
     println!(
         "[plugins] 已同步 {} 个 DLL 并写入 resources/{MANIFEST_NAME}（profile={profile}）",
         entries.len()
@@ -601,6 +609,13 @@ fn cmd_package(root: &Path, skip_build: bool, include_all: bool) -> Result<(), S
     );
     println!("============================================================\n");
     Ok(())
+}
+
+fn sync_dir_clean(src: &Path, dst: &Path) -> Result<(), String> {
+    if dst.exists() {
+        let _ = fs::remove_dir_all(dst);
+    }
+    copy_dir_recursive(src, dst)
 }
 
 fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
