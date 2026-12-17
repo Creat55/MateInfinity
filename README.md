@@ -142,11 +142,12 @@ v1.0.2 便携发行包默认内置 **6 款经过深度打磨的稳定插件**（
 
 ## 快速上手
 
-### 1. 下载即用（绿色便携版）
+### 1. 下载即用（安装版 / 绿色便携版）
 
-1. 前往 [Releases](https://github.com/Creat55/MateInfinity/releases) 下载 `MateInfinity-v1.0.2-windows-x64.zip`。
-2. 解压至任意目录（保持 `MateInfinity.exe`、`MateInfinitySettings.exe` 与 `resources/` 同级）。
-3. 双击运行 **`MateInfinity.exe`**，任务栏开始按钮左侧即刻出现监控条，系统托盘同步常驻图标。
+1. 前往 [Releases](https://github.com/Creat55/MateInfinity/releases) 下载：
+   - **安装版（推荐）**：`MateInfinity-v1.0.2-windows-x64-setup.exe`（中英双语高 DPI 向导，默认当前用户免 UAC 安装，自动配置开始菜单快捷方式与可选开机自启，卸载时自动清理自启与计划任务）
+   - **绿色便携版**：`MateInfinity-v1.0.2-windows-x64.zip`（解压至任意目录，保持 `MateInfinity.exe`、`MateInfinitySettings.exe` 与 `resources/` 同级）
+2. 启动 **`MateInfinity.exe`**，任务栏开始按钮左侧即刻出现监控条，系统托盘同步常驻图标。
 
 ### 2. 开启 CPU 温度显示（可选）
 
@@ -188,7 +189,7 @@ git submodule update --init --recursive
 
 | 场景 | 指令 | 说明 |
 | --- | --- | --- |
-| **一键构建并打包便携发行版** | `cargo xtask package` | 构建 6 款发行插件 + `MateInfinity.exe` + `MateInfinitySettings.exe`，输出 `dist/MateInfinity-v1.0.2-windows-x64.zip` 与 SHA-256 |
+| **一键构建并打包发行版（安装版 + 便携版）** | `cargo xtask package` | 构建 6 款发行插件 + `MateInfinity.exe` + `MateInfinitySettings.exe`，输出 `dist/MateInfinity-v1.0.2-windows-x64-setup.exe`（需 Inno Setup 6）与 `.zip` 及 SHA-256（加 `--skip-installer` 可仅打 ZIP） |
 | **全工作区编译检查** | `cargo check --workspace` | 快速验证 `core` / `app` / `settings-ui` / `xtask` 与全部插件 |
 | **全工作区单元测试** | `cargo test --workspace` | 运行全部核心逻辑与插件单元测试 |
 | **构建并同步插件（Release）** | `cargo xtask plugins build release` | 编译默认 6 款发行插件，写入并校验 `app/resources/plugins.json`（同步至 `target/release/resources/`） |
@@ -208,7 +209,8 @@ git submodule update --init --recursive
 core/                 mateinfinity_core：共享配置、统一 Rust i18n、自启动、免 UAC 任务计划、IPC 协议、原生对话框
 app/                  MateInfinity.exe：零 GPUI 常驻任务栏监控宿主（Win32 子窗口、软件光栅 D2D、托盘、插件宿主）
 settings-ui/          MateInfinitySettings.exe：按需启动的 GPUI-CE 独立设置中心进程
-xtask/                纯 Rust 构建与打包工具（插件编译/同步/SHA-256 校验与便携 Release 压缩包生成）
+xtask/                纯 Rust 构建与打包工具（插件编译/同步/SHA-256 校验与安装版/便携版打包）
+installer/            Inno Setup 6 双语安装包脚本（`MateInfinity.iss` + 简体中文语言包）
 monitor_plugin_abi/   宿主与插件共用的向后兼容 C ABI（v1 / v2 / v3）
 plugins/*             独立子模块业务插件（编译为运行时动态加载的 cdylib DLL）
 lang/                 统一多语言 JSON（按主程序与各插件分目录，编译自动同步）

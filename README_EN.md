@@ -141,11 +141,12 @@ The v1.0.2 portable release includes **6 battle-tested production plugins** (two
 
 ## Quick Start
 
-### 1. Download & Run (Portable)
+### 1. Download & Run (Installer / Portable)
 
-1. Download `MateInfinity-v1.0.2-windows-x64.zip` from [Releases](https://github.com/Creat55/MateInfinity/releases).
-2. Extract anywhere (keep `MateInfinity.exe`, `MateInfinitySettings.exe`, and `resources/` in the same folder).
-3. Launch **`MateInfinity.exe`**. The monitor bar appears immediately to the left of your Windows 11 Start button, along with a system tray icon.
+1. Download from [Releases](https://github.com/Creat55/MateInfinity/releases):
+   - **Windows Installer (Recommended)**: `MateInfinity-v1.0.2-windows-x64-setup.exe` (bilingual high-DPI wizard, UAC-free per-user default with Start Menu shortcuts, optional autostart, and clean uninstaller)
+   - **Portable ZIP**: `MateInfinity-v1.0.2-windows-x64.zip` (extract anywhere keeping `MateInfinity.exe`, `MateInfinitySettings.exe`, and `resources/` together)
+2. Launch **`MateInfinity.exe`**. The monitor bar appears immediately to the left of your Windows 11 Start button, along with a system tray icon.
 
 ### 2. Enable CPU Temperature (Optional)
 
@@ -187,7 +188,7 @@ git submodule update --init --recursive
 
 | Task | Command | Notes |
 | --- | --- | --- |
-| **One-command release zip** | `cargo xtask package` | Builds all 6 release plugins + `MateInfinity.exe` + `MateInfinitySettings.exe` → `dist/MateInfinity-v1.0.2-windows-x64.zip` + SHA-256 |
+| **One-command release (Setup + ZIP)** | `cargo xtask package` | Builds all 6 release plugins + `MateInfinity.exe` + `MateInfinitySettings.exe` → `dist/MateInfinity-v1.0.2-windows-x64-setup.exe` (via Inno Setup 6) & `.zip` + SHA-256 (`--skip-installer` for ZIP only) |
 | **Workspace type-check** | `cargo check --workspace` | Checks `core`, `app`, `settings-ui`, `xtask`, and all plugins |
 | **Workspace unit tests** | `cargo test --workspace` | Runs all host and plugin unit tests |
 | **Build & sync plugins (Release)** | `cargo xtask plugins build release` | Builds the 6 default release plugins and updates/verifies `app/resources/plugins.json` & `target/release/resources/` |
@@ -207,7 +208,8 @@ git submodule update --init --recursive
 core/                 mateinfinity_core: shared config, unified Rust i18n, autostart, UAC-free task scheduler, IPC, native dialogs
 app/                  MateInfinity.exe: GPUI-free resident taskbar monitor host (Win32 child window, software D2D, tray, plugin host)
 settings-ui/          MateInfinitySettings.exe: on-demand GPUI-CE settings UI process
-xtask/                Pure-Rust build, plugin sync/verify, and portable release packager
+xtask/                Pure-Rust build, plugin sync/verify, and installer/portable release packager
+installer/            Bilingual Inno Setup 6 installer script (`MateInfinity.iss` + Simplified Chinese)
 monitor_plugin_abi/   Backward-compatible C ABI shared by host and plugins (v1 / v2 / v3)
 plugins/*             Independent submodule plugins compiled as runtime-loaded cdylib DLLs
 lang/                 Unified i18n JSON files (auto-synced during build)

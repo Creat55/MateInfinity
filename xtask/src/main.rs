@@ -63,6 +63,7 @@ fn run() -> Result<(), String> {
     let raw_args: Vec<String> = env::args().skip(1).collect();
     let include_all = raw_args.iter().any(|a| a == "--all");
     let skip_build = raw_args.iter().any(|a| a == "--skip-build");
+    let skip_installer = raw_args.iter().any(|a| a == "--skip-installer");
     let pos: Vec<&str> = raw_args
         .iter()
         .filter(|a| !a.starts_with("--"))
@@ -85,7 +86,7 @@ fn run() -> Result<(), String> {
             validate_profile(profile)?;
             cmd_plugins_verify(&root, profile, include_all)
         }
-        ["package"] => cmd_package(&root, skip_build, include_all),
+        ["package"] => cmd_package(&root, skip_build, skip_installer, include_all),
         _ => Err(usage_text()),
     }
 }
@@ -97,7 +98,7 @@ fn usage_text() -> String {
         "  cargo xtask plugins build  <debug|release> [--all]",
         "  cargo xtask plugins sync   <debug|release> [--all]",
         "  cargo xtask plugins verify <debug|release> [--all]",
-        "  cargo xtask package [--skip-build] [--all]",
+        "  cargo xtask package [--skip-build] [--skip-installer] [--all]",
     ]
     .join("\n")
 }
@@ -510,12 +511,19 @@ fn read_app_version(root: &Path) -> Result<String, String> {
     Err("无法从 app/Cargo.toml 解析版本号".to_string())
 }
 
-fn cmd_package(root: &Path, skip_build: bool, include_all: bool) -> Result<(), String> {
+fn cmd_package(
+    root: &Path,
+    skip_build: bool,
+    skip_installer: bool,
+    include_all: bool,
+) -> Result<(), String> {
     let version = read_app_version(root)?;
     let pkg_name = format!("MateInfinity-v{version}-windows-x64");
+    let setup_base = format!("{pkg_name}-setup");
     let dist_root = root.join("dist");
     let stage_dir = dist_root.join(&pkg_name);
     let zip_path = dist_root.join(format!("{pkg_name}.zip"));
+    let setup_path = dist_root.join(format!("{setup_base}.exe"));
 
     if !skip_build {
         cmd_plugins_build(root, "release", include_all)?;
@@ -595,13 +603,54 @@ fn cmd_package(root: &Path, skip_build: bool, include_all: bool) -> Result<(), S
 
     let zip_size = fs::metadata(&zip_path).map(|m| m.len()).unwrap_or(0);
     let zip_mb = zip_size as f64 / (1024.0 * 1024.0);
-    let hash = sha256_file(&zip_path)?;
+    let zip_hash = sha256_file(&zip_path)?;
     let plugin_files: Vec<&str> = manifest.plugins.iter().map(|p| p.file.as_str()).collect();
 
+    // 使用 Inno Setup 6（ISCC.exe）生成图形化安装版 .exe（默认与便携版 ZIP 双包并行）
+    let mut setup_info: Option<(u64, f64, String)> = None;
+    let iss_script = root.join("installer").join("MateInfinity.iss");
+    if !skip_installer && iss_script.is_file() {
+        if let Some(iscc) = find_iscc() {
+            if setup_path.exists() {
+                let _ = fs::remove_file(&setup_path);
+            }
+            let icon_path = root.join("app").join("icons").join("icon.ico");
+            let d_ver = format!("/DAppVersion={version}");
+            let d_stage = format!("/DStageDir={}", stage_dir.display());
+            let d_out = format!("/DOutputDir={}", dist_root.display());
+            let d_base = format!("/DOutputBaseFilename={setup_base}");
+            let d_icon = format!("/DIconPath={}", icon_path.display());
+            let iss_str = iss_script.to_string_lossy().into_owned();
+            let iscc_str = iscc.to_string_lossy().into_owned();
+            run_cmd_inherit(
+                root,
+                &iscc_str,
+                &["/Q", &d_ver, &d_stage, &d_out, &d_base, &d_icon, &iss_str],
+            )?;
+            if !setup_path.is_file() {
+                return Err(format!("ISCC 执行成功但未找到输出文件：{}", setup_path.display()));
+            }
+            let sz = fs::metadata(&setup_path).map(|m| m.len()).unwrap_or(0);
+            let mb = sz as f64 / (1024.0 * 1024.0);
+            let h = sha256_file(&setup_path)?;
+            setup_info = Some((sz, mb, h));
+        } else {
+            eprintln!(
+                "[package] 提示：未检测到 Inno Setup 6 (ISCC.exe)，已跳过生成 setup.exe。\n\
+                 [package] 可执行 `winget install JRSoftware.InnoSetup --scope user` 安装后重跑 `cargo xtask package`。"
+            );
+        }
+    }
+
     println!("\n============================================================");
-    println!("[package] 发布包生成完成：{}", zip_path.display());
-    println!("[package] 体积：{zip_mb:.2} MiB ({zip_size} bytes)");
-    println!("[package] SHA-256：{hash}");
+    println!("[package] 便携版生成完成：{}", zip_path.display());
+    println!("[package]   体积：{zip_mb:.2} MiB ({zip_size} bytes)");
+    println!("[package]   SHA-256：{zip_hash}");
+    if let Some((sz, mb, h)) = setup_info {
+        println!("[package] 安装版生成完成：{}", setup_path.display());
+        println!("[package]   体积：{mb:.2} MiB ({sz} bytes)");
+        println!("[package]   SHA-256：{h}");
+    }
     println!(
         "[package] 包含插件 ({})：{}",
         plugin_files.len(),
@@ -609,6 +658,31 @@ fn cmd_package(root: &Path, skip_build: bool, include_all: bool) -> Result<(), S
     );
     println!("============================================================\n");
     Ok(())
+}
+
+/// 自动定位 Inno Setup 6 编译器 `ISCC.exe`（支持环境变量 `ISCC`、PATH 与标准用户/系统安装路径）。
+fn find_iscc() -> Option<PathBuf> {
+    if let Ok(custom) = env::var("ISCC") {
+        let p = PathBuf::from(custom);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    if let Ok(path_var) = env::var("PATH") {
+        for dir in env::split_paths(&path_var) {
+            let cand = dir.join("ISCC.exe");
+            if cand.is_file() {
+                return Some(cand);
+            }
+        }
+    }
+    let mut candidates = Vec::new();
+    if let Ok(local) = env::var("LOCALAPPDATA") {
+        candidates.push(PathBuf::from(local).join(r"Programs\Inno Setup 6\ISCC.exe"));
+    }
+    candidates.push(PathBuf::from(r"C:\Program Files (x86)\Inno Setup 6\ISCC.exe"));
+    candidates.push(PathBuf::from(r"C:\Program Files\Inno Setup 6\ISCC.exe"));
+    candidates.into_iter().find(|p| p.is_file())
 }
 
 fn sync_dir_clean(src: &Path, dst: &Path) -> Result<(), String> {
