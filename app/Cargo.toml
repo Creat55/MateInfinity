@@ -1,6 +1,6 @@
 [package]
 name = "mateinfinity"
-version = "1.0.1"
+version = "1.0.2"
 description = "Mate∞（MateInfinity）"
 authors = ["Creat.wu"]
 edition = "2021"

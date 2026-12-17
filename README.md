@@ -88,16 +88,16 @@ Mate∞ 的所有监控与效率能力均由独立编译为动态链接库（`.d
 
 ---
 
-## 内置插件与各插件亮点（v1.0.1 发行版）
+## 内置插件与各插件亮点（v1.0.2 发行版）
 
-v1.0.1 便携发行包默认内置 **6 款经过深度打磨的稳定插件**（源码仓另保留 `email_monitor_plugin` 与 `smzdm_plugin` 两个实验性插件，可按需通过 `--all` 编译）：
+v1.0.2 便携发行包默认内置 **6 款经过深度打磨的稳定插件**（源码仓另保留 `email_monitor_plugin` 与 `smzdm_plugin` 两个实验性插件，可按需通过 `--all` 编译）：
 
 | 插件 | 默认状态 | 一句话定位 |
 | --- | :---: | --- |
 | `sysinfo_plugin` | 默认启用 | 系统核心指标与 PawnIO 硬件温度/功耗监控 |
 | `nvml_plugin` | 默认启用 | NVIDIA 多显卡温度、功耗、显存与使用率监控 |
 | `clipboard_plugin` | 默认启用 | 无弹窗任务栏原位 `Ctrl+V` 加强型 LIFO 剪贴板 |
-| `music_player_plugin` | 默认启用 | 仅占 ~2.3 MB 内存的流式无损音乐播放器 + 实时频谱 |
+| `music_player_plugin` | 默认启用 | 支持本地无损 + Bilibili 在线纯音频播放列表的流式播放器 + 实时频谱 |
 | `weather_plugin` | 默认启用 | Open-Meteo / wttr.in 双源多日天气滚动预报 |
 | `mic_camera_monitor` | 按需开启 | 不亮灯、零僵尸误报的麦克风/摄像头隐私占用告警 |
 
@@ -117,9 +117,13 @@ v1.0.1 便携发行包默认内置 **6 款经过深度打磨的稳定插件**（
 - **智能剪切识别**：精准捕获 `Ctrl+X` 与系统 `Preferred DropEffect (MOVE)`，以 `✂` 图标高亮标注剪切项，可选粘贴剪切文件后安全移入系统回收站（可撤销）。
 - **RDP 远程桌面与隐私兼容**：严格白名单读取不触发未知 OLE 延迟渲染，完美兼容 `rdpclip`；系统已持有目标内容时不调 `EmptyClipboard`；自动跳过密码管理器隐私标记；启停双向交接系统剪贴板，内容不丢失。
 
-### 4. 低内存流式音乐播放器（`music_player_plugin`）
-- **~2.3 MB 恒定低内存，无损长曲零截断**：放弃整曲全量解码（动辄 100~300 MB），采用固定 **2.0 MiB 无锁 SPSC 环形缓冲**（约 5.9 秒缓冲），哪怕播放 2 小时无损 FLAC 内存依然恒定，切歌首音延迟 `< 20ms`。
-- **低磁盘唤醒与省电策略**：`256 KiB` 大块顺序预读 + **5.0s 高水位 / 2.0s 低水位** 批量解码节流，播放时每数秒才集中顺序读盘一次，暂停时 **0 磁盘 I/O、0 CPU**；惰性创建 WASAPI 音频流，连续暂停 10 秒自动释放声卡会话。
+### 4. 低内存流式音乐播放器（`music_player_plugin` v1.1.0）
+- **本地 + Bilibili 在线纯音频多源融合（v1.0.2 新增）**：
+  - 支持同时开启本地目录与多个 Bilibili 播放列表（覆盖多 P 分集视频、视频合集 `ugc_season`、单 P 视频、裸 BV 号与 `b23.tv` 短链），在设置页提供专用播放列表链接管理控件（支持增删、逐条开关、自动规范化与去重），统一队列无缝顺序/随机切歌。
+  - **纯原生 WinHTTP 流式拉取纯音频 DASH 流（0 磁盘临时文件）**：免登录自动选最高码率 AAC，可选填入 `SESSDATA` 解锁大会员 Hi-Res 无损 FLAC（异常自动回退 AAC）；采用 **256 KiB 分块 HTTP 206 Range + 6 槽 LRU 内存缓存（≤ 1.5 MiB）**、**官方 UPOS CDN 优先**（自动避开易超时的 PCDN 节点）、**下一首静默预解析 + 48 条 PlayURL 缓存** 与长暂停 CDN 签名过期自动续播。
+  - **智能标题清洗**：自动剔除 `001_`、`01.`、`P12`、`【Hi-Res】`、`(4K高清)` 等前导序号与营销噪声，统一分隔符为 ` - `，同时保留 `(Live)`、`(DJ版)`、`(粤语)` 等有效版本标注，并保护 `2002年的第一场雪` 等年份开头歌名。
+- **~2.3 MB 恒定低内存，无损长曲零截断**：放弃整曲全量解码（动辄 100~300 MB），采用固定 **2.0 MiB 无锁 SPSC 环形缓冲**（约 5.9 秒缓冲），哪怕播放 2 小时无损 FLAC 内存依然恒定，本地切歌首音延迟 `< 20ms`。
+- **低磁盘唤醒与省电策略**：`256 KiB` 大块顺序预读 + 高低水位批量解码节流，播放时每数秒才集中顺序读盘/拉块一次，暂停时 **0 磁盘 I/O、0 网络流量、0 CPU**；惰性创建 WASAPI 音频流，连续暂停 10 秒自动释放声卡会话。
 - **发烧级音频链路与可视化**：
   - 增量流式 32/48 抽头 Blackman 窗多相 Sinc 抗混叠重采样（下采样阻带 `-80 dB`），RDP / 蓝牙耳机换卡采样率变化时自动 Seek 无缝续播不变调。
   - 优先读取 ID3 / FLAC / VorbisComment / MP4 内嵌「歌手 - 歌名」标签；多轨容器 `track_id` 严格过滤；5.1 声道 ITU 缩混；软削波防爆音与 6ms 斜坡淡入淡出。
@@ -140,7 +144,7 @@ v1.0.1 便携发行包默认内置 **6 款经过深度打磨的稳定插件**（
 
 ### 1. 下载即用（绿色便携版）
 
-1. 前往 [Releases](https://github.com/Creat55/MateInfinity/releases) 下载 `MateInfinity-v1.0.1-windows-x64.zip`。
+1. 前往 [Releases](https://github.com/Creat55/MateInfinity/releases) 下载 `MateInfinity-v1.0.2-windows-x64.zip`。
 2. 解压至任意目录（保持 `MateInfinity.exe`、`MateInfinitySettings.exe` 与 `resources/` 同级）。
 3. 双击运行 **`MateInfinity.exe`**，任务栏开始按钮左侧即刻出现监控条，系统托盘同步常驻图标。
 
@@ -184,7 +188,7 @@ git submodule update --init --recursive
 
 | 场景 | 指令 | 说明 |
 | --- | --- | --- |
-| **一键构建并打包便携发行版** | `cargo xtask package` | 构建 6 款发行插件 + `MateInfinity.exe` + `MateInfinitySettings.exe`，输出 `dist/MateInfinity-v1.0.1-windows-x64.zip` 与 SHA-256 |
+| **一键构建并打包便携发行版** | `cargo xtask package` | 构建 6 款发行插件 + `MateInfinity.exe` + `MateInfinitySettings.exe`，输出 `dist/MateInfinity-v1.0.2-windows-x64.zip` 与 SHA-256 |
 | **全工作区编译检查** | `cargo check --workspace` | 快速验证 `core` / `app` / `settings-ui` / `xtask` 与全部插件 |
 | **全工作区单元测试** | `cargo test --workspace` | 运行全部核心逻辑与插件单元测试 |
 | **构建并同步插件（Release）** | `cargo xtask plugins build release` | 编译默认 6 款发行插件，写入并校验 `app/resources/plugins.json`（同步至 `target/release/resources/`） |

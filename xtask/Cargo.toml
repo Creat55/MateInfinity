@@ -1,6 +1,6 @@
 [package]
 name = "xtask"
-version = "1.0.1"
+version = "1.0.2"
 description = "Mate∞ pure-Rust build, plugin sync/verify, and release packaging automation"
 edition = "2021"
 publish = false

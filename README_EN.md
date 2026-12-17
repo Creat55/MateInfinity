@@ -88,16 +88,16 @@ Every monitoring and productivity feature lives in an independently compiled `cd
 
 ---
 
-## Built-In Plugins & Highlights (v1.0.1 Release)
+## Built-In Plugins & Highlights (v1.0.2 Release)
 
-The v1.0.1 portable release includes **6 battle-tested production plugins** (two experimental plugins, `email_monitor_plugin` and `smzdm_plugin`, remain in source and can be opted in with `--all`):
+The v1.0.2 portable release includes **6 battle-tested production plugins** (two experimental plugins, `email_monitor_plugin` and `smzdm_plugin`, remain in source and can be opted in with `--all`):
 
 | Plugin | Default | Summary |
 | --- | :---: | --- |
 | `sysinfo_plugin` | Enabled | System telemetry & PawnIO CPU package temp/power sensors |
 | `nvml_plugin` | Enabled | Multi-GPU NVIDIA temperature, power, VRAM & utilization |
 | `clipboard_plugin` | Enabled | Focus-free in-place taskbar `Ctrl+V` LIFO clipboard stack |
-| `music_player_plugin` | Enabled | ~2.3 MB streaming lossless music player + live FFT spectrum |
+| `music_player_plugin` | Enabled | Local lossless + Bilibili online audio-only streaming player + live FFT spectrum |
 | `weather_plugin` | Enabled | Dual-source Open-Meteo / wttr.in rolling forecast |
 | `mic_camera_monitor` | Opt-in | LED-free, zombie-filtered mic & camera privacy alert |
 
@@ -117,9 +117,13 @@ The v1.0.1 portable release includes **6 battle-tested production plugins** (two
 - **Smart Cut vs. Copy Detection**: Tracks `Ctrl+X` and `Preferred DropEffect (MOVE)`, highlights cut items with `✂`, and optionally moves pasted cut source files safely to the Recycle Bin.
 - **Native Windows, RDP (`rdpclip`) & Privacy Compatibility**: Allow-listed format reading avoids triggering unknown OLE delayed renders; skips `EmptyClipboard` when content already matches; respects password-manager exclusion flags; seamlessly hands off clipboard state on startup and shutdown.
 
-### 4. Low-Memory Streaming Music Player (`music_player_plugin`)
-- **~2.3 MB Constant RAM (Down from 100 MB+)**: Replaces whole-track decoding with a fixed **2.0 MiB lock-free SPSC ring buffer** (~5.9s buffered). Plays 2-hour lossless FLAC tracks with zero truncation and `< 20ms` track-switch latency.
-- **Gentle Disk I/O & Power Management**: `256 KiB` sequential `BufReader` + **5.0s high / 2.0s low watermark** burst decoding (0 disk I/O and 0 CPU when paused); lazy WASAPI stream creation with automatic session release after 10s idle.
+### 4. Low-Memory Streaming Music Player (`music_player_plugin` v1.1.0)
+- **Local + Bilibili Online Audio-Only Playlists (New in v1.0.2)**:
+  - Combine local music directories with multiple Bilibili playlists (multi-P videos, `ugc_season` collections, single videos, bare BV IDs, and `b23.tv` short links) into one unified queue via a dedicated Settings URL-list manager (add, toggle individually, delete, auto-normalize & deduplicate).
+  - **Zero-Temp-File Native WinHTTP DASH Audio Streaming**: Plays top-bitrate AAC anonymously or unlocks Hi-Res FLAC with an optional `SESSDATA` cookie (with automatic AAC fallback); features **256 KiB HTTP 206 Range + 6-slot LRU RAM cache (≤ 1.5 MiB)**, **official UPOS CDN prioritization** (avoiding sluggish PCDN nodes), **proactive next-track PlayURL prefetching + 48-entry cache**, and automatic URL-expiry recovery after long pauses.
+  - **Smart Title Cleaner**: Strips leading track numbers (`001_`, `01.`, `P12`) and noise tags (`【Hi-Res】`, `(4K)`, `[Official MV]`), normalizes separators to ` - `, while preserving meaningful tags like `(Live)`, `(DJ版)`, `(粤语)` and year-prefixed song titles.
+- **~2.3 MB Constant RAM (Down from 100 MB+)**: Replaces whole-track decoding with a fixed **2.0 MiB lock-free SPSC ring buffer** (~5.9s buffered). Plays 2-hour lossless FLAC tracks with zero truncation and `< 20ms` local track-switch latency.
+- **Gentle Disk/Network I/O & Power Management**: `256 KiB` sequential pre-read + watermark burst decoding (**0 disk I/O, 0 network traffic, 0 CPU** when paused); lazy WASAPI stream creation with automatic session release after 10s idle.
 - **Audiophile Pipeline & Visualizers**:
   - Streaming 32/48-tap Blackman-windowed polyphase sinc anti-aliasing resampler (`-80 dB` stopband) with seamless seek-and-resume across RDP/Bluetooth sample-rate switches.
   - Parses embedded ID3 / FLAC / VorbisComment / MP4 `Artist - Title` metadata; strict multi-track `track_id` filtering; ITU 5.1-to-stereo downmix; soft-knee peak limiter & 6ms click-free volume ramp.
@@ -139,7 +143,7 @@ The v1.0.1 portable release includes **6 battle-tested production plugins** (two
 
 ### 1. Download & Run (Portable)
 
-1. Download `MateInfinity-v1.0.1-windows-x64.zip` from [Releases](https://github.com/Creat55/MateInfinity/releases).
+1. Download `MateInfinity-v1.0.2-windows-x64.zip` from [Releases](https://github.com/Creat55/MateInfinity/releases).
 2. Extract anywhere (keep `MateInfinity.exe`, `MateInfinitySettings.exe`, and `resources/` in the same folder).
 3. Launch **`MateInfinity.exe`**. The monitor bar appears immediately to the left of your Windows 11 Start button, along with a system tray icon.
 
@@ -183,7 +187,7 @@ git submodule update --init --recursive
 
 | Task | Command | Notes |
 | --- | --- | --- |
-| **One-command release zip** | `cargo xtask package` | Builds all 6 release plugins + `MateInfinity.exe` + `MateInfinitySettings.exe` → `dist/MateInfinity-v1.0.1-windows-x64.zip` + SHA-256 |
+| **One-command release zip** | `cargo xtask package` | Builds all 6 release plugins + `MateInfinity.exe` + `MateInfinitySettings.exe` → `dist/MateInfinity-v1.0.2-windows-x64.zip` + SHA-256 |
 | **Workspace type-check** | `cargo check --workspace` | Checks `core`, `app`, `settings-ui`, `xtask`, and all plugins |
 | **Workspace unit tests** | `cargo test --workspace` | Runs all host and plugin unit tests |
 | **Build & sync plugins (Release)** | `cargo xtask plugins build release` | Builds the 6 default release plugins and updates/verifies `app/resources/plugins.json` & `target/release/resources/` |
