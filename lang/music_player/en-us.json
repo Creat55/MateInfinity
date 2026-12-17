@@ -1,8 +1,12 @@
 {
-  "plugin": { "name": "Music Player", "description": "Simple player, global hotkeys, live oscilloscope" },
+  "plugin": { "name": "Music Player", "description": "Lightweight taskbar player with local & Bilibili online playlists, global hotkeys, and live oscilloscope" },
   "config": {
-    "music_dir": { "label": "Music Dir", "description": "Scan for audio files (mp3/wav/flac/ogg/m4a/aac)" },
+    "enable_local": { "label": "Enable Local Music", "description": "Scan local music folder; can be enabled alongside online playlists" },
+    "music_dir": { "label": "Local Music Dir", "description": "Scan for audio files (mp3/wav/flac/ogg/m4a/aac)" },
     "include_subdirectories": { "label": "Subdirs", "description": "Recursively scan subdirectories" },
+    "enable_online": { "label": "Enable Online Music (Bilibili)", "description": "Stream audio-only tracks from enabled Bilibili playlists; can combine with local music" },
+    "online_playlists": { "label": "Bilibili Playlists", "description": "Add multiple Bilibili video / multi-P / collection URLs or BV IDs, toggle or remove individually" },
+    "bilibili_sessdata": { "label": "Bilibili SESSDATA (Optional)", "description": "Leave blank for anonymous top-bitrate AAC; provide VIP SESSDATA cookie to unlock Hi-Res FLAC" },
     "shuffle_play": { "label": "Shuffle", "description": "Random next track, else sequential" },
     "play_pause_key": { "label": "Play/Pause", "description": "Click then press key combo" },
     "next_key": { "label": "Next", "description": "Click then press key combo" },
@@ -16,8 +20,8 @@
     "cannot_play": "🎵 Error"
   },
   "hint": {
-    "configure_dir": "Set music dir in settings",
-    "may_corrupted": "File may be corrupted"
+    "configure_dir": "Set music sources in settings",
+    "may_corrupted": "Audio unavailable or network error"
   },
   "off": "Off",
   "wave": "Wave",

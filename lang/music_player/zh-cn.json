@@ -1,8 +1,12 @@
 {
-  "plugin": { "name": "音乐播放器", "description": "简易音乐播放器，全局快捷键控制，实时示波器" },
+  "plugin": { "name": "音乐播放器", "description": "支持本地音乐与 Bilibili 在线播放列表的轻量化任务栏音乐播放器，全局快捷键控制，实时示波器" },
   "config": {
-    "music_dir": { "label": "音乐目录", "description": "扫描此目录下的音频文件（mp3/wav/flac/ogg/m4a/aac）" },
+    "enable_local": { "label": "启用本地音乐", "description": "勾选后扫描本地音乐目录中的音频文件，可与在线音乐同时启用" },
+    "music_dir": { "label": "本地音乐目录", "description": "扫描此目录下的音频文件（mp3/wav/flac/ogg/m4a/aac）" },
     "include_subdirectories": { "label": "包含子目录", "description": "勾选后递归扫描子目录下的音频文件" },
+    "enable_online": { "label": "启用在线音乐 (Bilibili)", "description": "勾选后拉取下方已启用的 Bilibili 播放列表，仅流式播放纯音频，可与本地音乐同时启用" },
+    "online_playlists": { "label": "Bilibili 播放列表", "description": "添加多个 B 站视频/多 P 分集/合集链接或 BV 号，可单独开关或删除" },
+    "bilibili_sessdata": { "label": "Bilibili SESSDATA（可选）", "description": "留空即免登录播放最高码率 AAC；填入大会员 SESSDATA Cookie 可解锁 Hi-Res 无损 FLAC" },
     "shuffle_play": { "label": "随机播放", "description": "勾选后下一首随机选择，否则按列表顺序播放" },
     "play_pause_key": { "label": "播放/暂停", "description": "点击后按下快捷键组合" },
     "next_key": { "label": "下一首", "description": "点击后按下快捷键组合" },
@@ -16,8 +20,8 @@
     "cannot_play": "🎵 无法播放"
   },
   "hint": {
-    "configure_dir": "请在设置中配置音乐目录",
-    "may_corrupted": "音频文件可能已损坏"
+    "configure_dir": "请在设置中配置音乐源",
+    "may_corrupted": "音频无法加载或网络异常"
   },
   "off": "关闭",
   "wave": "波形",

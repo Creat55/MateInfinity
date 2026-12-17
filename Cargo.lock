@@ -3510,6 +3510,8 @@ dependencies = [
  "gpui_ce_platform",
  "indexmap",
  "mateinfinity_core",
+ "serde",
+ "serde_json",
  "windows 0.57.0",
 ]
 
@@ -3651,12 +3653,14 @@ dependencies = [
 
 [[package]]
 name = "music_player_plugin"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "cpal",
  "monitor_plugin_abi",
  "rand 0.8.7",
  "rustfft",
+ "serde",
+ "serde_json",
  "symphonia",
  "windows 0.57.0",
 ]
@@ -5993,6 +5997,7 @@ dependencies = [
  "symphonia-codec-pcm",
  "symphonia-codec-vorbis",
  "symphonia-core",
+ "symphonia-format-isomp4",
  "symphonia-format-mkv",
  "symphonia-format-ogg",
  "symphonia-format-riff",
@@ -6087,6 +6092,19 @@ dependencies = [
  "lazy_static",
  "log",
  "rustfft",
+]
+
+[[package]]
+name = "symphonia-format-isomp4"
+version = "0.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "243739585d11f81daf8dac8d9f3d18cc7898f6c09a259675fc364b382c30e0a5"
+dependencies = [
+ "encoding_rs",
+ "log",
+ "symphonia-core",
+ "symphonia-metadata",
+ "symphonia-utils-xiph",
 ]
 
 [[package]]

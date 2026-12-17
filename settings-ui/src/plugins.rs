@@ -16,6 +16,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use serde::{Deserialize, Serialize};
+
 use gpui::{
     div, prelude::*, px, Context, Entity, FontWeight, IntoElement, KeyDownEvent, SharedString,
     Subscription,
@@ -35,6 +37,76 @@ use crate::{SettingsApp, ToastKind};
 
 type CfgKey = (String, String);
 
+/// `CONFIG_KIND_URL_LIST`（kind=6）的单项结构。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+struct UrlListEntry {
+    url: String,
+    #[serde(default = "default_url_enabled")]
+    enabled: bool,
+}
+
+fn default_url_enabled() -> bool {
+    true
+}
+
+fn parse_url_list(raw: &str) -> Vec<UrlListEntry> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Vec::new();
+    }
+    if let Ok(list) = serde_json::from_str::<Vec<UrlListEntry>>(trimmed) {
+        return list
+            .into_iter()
+            .filter(|item| !item.url.trim().is_empty())
+            .collect();
+    }
+    // 兼容按换行/分号分隔的纯文本
+    trimmed
+        .lines()
+        .flat_map(|line| line.split(';'))
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && !s.starts_with('#'))
+        .map(|s| UrlListEntry {
+            url: s.to_string(),
+            enabled: true,
+        })
+        .collect()
+}
+
+fn serialize_url_list(items: &[UrlListEntry]) -> String {
+    serde_json::to_string(items).unwrap_or_else(|_| "[]".to_string())
+}
+
+/// 规范化用户输入：识别 B 站链接或裸 BV 号，去冗余查询参数，保持可读与可去重。
+fn normalize_playlist_url(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    // 提取 BV 号（固定前缀 BV + 10 位字母数字）
+    if let Some(bv) = extract_bvid_str(trimmed) {
+        return format!("https://www.bilibili.com/video/{bv}/");
+    }
+    trimmed.to_string()
+}
+
+fn extract_bvid_str(s: &str) -> Option<String> {
+    let bytes = s.as_bytes();
+    for i in 0..bytes.len() {
+        if i + 12 <= bytes.len() && bytes[i] == b'B' && bytes[i + 1] == b'V' {
+            let cand = &s[i..i + 12];
+            if cand[2..].bytes().all(|b| b.is_ascii_alphanumeric()) {
+                let after_ok = i + 12 == bytes.len()
+                    || !bytes[i + 12].is_ascii_alphanumeric();
+                if after_ok {
+                    return Some(cand.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
 pub struct PluginsPage {
     pub plugins: Vec<SafePluginInfo>,
     pub saved_configs: HashMap<String, HashMap<String, String>>,
@@ -42,6 +114,7 @@ pub struct PluginsPage {
     pub saved_alignments: HashMap<String, String>,
     pub align_drafts: HashMap<String, String>,
     pub text_inputs: HashMap<CfgKey, Entity<EditableTextState>>,
+    pub url_list_inputs: HashMap<CfgKey, Entity<EditableTextState>>,
     pub open_select: Option<CfgKey>,
     pub recording_key: Option<CfgKey>,
     _subscriptions: Vec<Subscription>,
@@ -64,6 +137,7 @@ impl PluginsPage {
             saved_alignments,
             align_drafts: HashMap::new(),
             text_inputs: HashMap::new(),
+            url_list_inputs: HashMap::new(),
             open_select: None,
             recording_key: None,
             _subscriptions: Vec::new(),
@@ -72,17 +146,20 @@ impl PluginsPage {
         page
     }
 
-    /// 为所有 kind=0（文本）与 kind=1（数字）配置项创建 `EditableTextState` 并订阅改动。
+    /// 为所有 kind=0（文本）、kind=1（数字）与 kind=6（URL 列表新增输入框）创建 `EditableTextState`。
     fn ensure_text_inputs(&mut self, cx: &mut Context<SettingsApp>) {
         let mut to_create: Vec<(CfgKey, String)> = Vec::new();
+        let mut to_create_url: Vec<CfgKey> = Vec::new();
         for p in &self.plugins {
             for item in &p.config_items {
+                let key = (p.id.clone(), item.key.clone());
                 if item.kind == 0 || item.kind == 1 {
-                    let key = (p.id.clone(), item.key.clone());
                     if !self.text_inputs.contains_key(&key) {
                         let initial = self.get_value(&p.id, item);
                         to_create.push((key, initial));
                     }
+                } else if item.kind == 6 && !self.url_list_inputs.contains_key(&key) {
+                    to_create_url.push(key);
                 }
             }
         }
@@ -101,6 +178,15 @@ impl PluginsPage {
                 cx.notify();
             });
             self.text_inputs.insert(key, entity);
+            self._subscriptions.push(sub);
+        }
+
+        for key in to_create_url {
+            let entity = cx.new(move |cx| EditableTextState::new(StringStorage::default(), cx));
+            let sub = cx.subscribe(&entity, move |_, _, _: &TextChanged, cx| {
+                cx.notify();
+            });
+            self.url_list_inputs.insert(key, entity);
             self._subscriptions.push(sub);
         }
     }
@@ -175,13 +261,16 @@ impl PluginsPage {
         self.align_drafts.clear();
         self.recording_key = None;
         self.open_select = None;
-        // 同步还原文本/数字输入框显示值
+        // 同步还原文本/数字输入框显示值并清空 URL 列表临时输入框
         for p in &self.plugins {
             for item in &p.config_items {
                 let k = (p.id.clone(), item.key.clone());
                 if let Some(ent) = self.text_inputs.get(&k) {
                     let saved = self.saved_value(&p.id, item);
                     ent.update(cx, |s, cx| s.emplace(&saved, cx));
+                }
+                if let Some(ent) = self.url_list_inputs.get(&k) {
+                    ent.update(cx, |s, cx| s.emplace("", cx));
                 }
             }
         }
@@ -934,6 +1023,179 @@ pub fn render_plugins_page(
                                         })),
                                 ),
                         );
+                    }
+                    // kind=6 播放列表 / URL 列表管理（可单条启用开关、添加与删除）
+                    6 => {
+                        let entries = parse_url_list(&cur_val);
+                        let mut add_bar = div().w_full().flex().items_center().gap_2();
+                        if let Some(ent) = page.url_list_inputs.get(&k) {
+                            let ent_clone = ent.clone();
+                            let pid_add = plugin.id.clone();
+                            let key_add = item.key.clone();
+                            let entries_add = entries.clone();
+                            add_bar = add_bar
+                                .child(div().flex_1().min_w_0().child(styled_text_input(
+                                    SharedString::from(format!("cfg-urllist-in:{id_str}")),
+                                    ent,
+                                    t!("plugins.url_list_placeholder"),
+                                    p,
+                                )))
+                                .child(
+                                    primary_button(
+                                        SharedString::from(format!("cfg-urllist-add:{id_str}")),
+                                        t!("plugins.url_list_add"),
+                                        true,
+                                        p,
+                                    )
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        let raw = ent_clone.read(cx).as_str().to_string();
+                                        let normalized = normalize_playlist_url(&raw);
+                                        if normalized.is_empty() {
+                                            return;
+                                        }
+                                        let mut list = entries_add.clone();
+                                        if list
+                                            .iter()
+                                            .any(|e| e.url.eq_ignore_ascii_case(&normalized))
+                                        {
+                                            this.show_toast(
+                                                ToastKind::Info,
+                                                t!("plugins.url_list_exists"),
+                                                cx,
+                                            );
+                                            return;
+                                        }
+                                        list.push(UrlListEntry {
+                                            url: normalized,
+                                            enabled: true,
+                                        });
+                                        this.plugins.set_draft(
+                                            pid_add.clone(),
+                                            key_add.clone(),
+                                            serialize_url_list(&list),
+                                        );
+                                        ent_clone.update(cx, |s, cx| s.emplace("", cx));
+                                        cx.notify();
+                                    })),
+                                );
+                        }
+
+                        let mut list_box = div()
+                            .w_full()
+                            .flex()
+                            .flex_col()
+                            .gap_2()
+                            .mt_1()
+                            .child(add_bar);
+
+                        if entries.is_empty() {
+                            list_box = list_box.child(
+                                div()
+                                    .w_full()
+                                    .px_3()
+                                    .py_2()
+                                    .rounded(px(6.))
+                                    .border_1()
+                                    .border_color(p.border)
+                                    .bg(p.surface_muted)
+                                    .text_xs()
+                                    .text_color(p.text_subtle)
+                                    .child(t!("plugins.url_list_empty")),
+                            );
+                        } else {
+                            let mut items_col = div().w_full().flex().flex_col().gap(px(6.));
+                            for (idx, entry) in entries.iter().enumerate() {
+                                let pid_t = plugin.id.clone();
+                                let key_t = item.key.clone();
+                                let entries_t = entries.clone();
+                                let checked = entry.enabled;
+
+                                let pid_del = plugin.id.clone();
+                                let key_del = item.key.clone();
+                                let entries_del = entries.clone();
+
+                                let row = div()
+                                    .w_full()
+                                    .px_3()
+                                    .py(px(6.))
+                                    .rounded(px(6.))
+                                    .border_1()
+                                    .border_color(p.border)
+                                    .bg(p.surface_muted)
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap_3()
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .overflow_hidden()
+                                            .whitespace_nowrap()
+                                            .text_xs()
+                                            .text_color(if checked {
+                                                p.text
+                                            } else {
+                                                p.text_subtle
+                                            })
+                                            .child(entry.url.clone()),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap_2()
+                                            .flex_shrink_0()
+                                            .child(
+                                                toggle_switch(
+                                                    SharedString::from(format!(
+                                                        "cfg-url-tog:{id_str}:{idx}"
+                                                    )),
+                                                    checked,
+                                                    p,
+                                                )
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    let mut next = entries_t.clone();
+                                                    if let Some(it) = next.get_mut(idx) {
+                                                        it.enabled = !checked;
+                                                    }
+                                                    this.plugins.set_draft(
+                                                        pid_t.clone(),
+                                                        key_t.clone(),
+                                                        serialize_url_list(&next),
+                                                    );
+                                                    cx.notify();
+                                                })),
+                                            )
+                                            .child(
+                                                small_icon_button(
+                                                    SharedString::from(format!(
+                                                        "cfg-url-del:{id_str}:{idx}"
+                                                    )),
+                                                    icons::TRASH,
+                                                    true,
+                                                    p,
+                                                )
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    let mut next = entries_del.clone();
+                                                    if idx < next.len() {
+                                                        next.remove(idx);
+                                                    }
+                                                    this.plugins.set_draft(
+                                                        pid_del.clone(),
+                                                        key_del.clone(),
+                                                        serialize_url_list(&next),
+                                                    );
+                                                    cx.notify();
+                                                })),
+                                            ),
+                                    );
+                                items_col = items_col.child(row);
+                            }
+                            list_box = list_box.child(items_col);
+                        }
+
+                        row_box = row_box.child(lbl_row).child(list_box);
                     }
                     _ => {}
                 }

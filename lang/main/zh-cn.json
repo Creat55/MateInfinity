@@ -126,7 +126,11 @@
     "dir_placeholder": "点击右侧按钮选择目录",
     "hotkey_placeholder": "按下快捷键…",
     "no_configs": "此插件未声明任何配置项",
-    "select_dir": "选择目录"
+    "select_dir": "选择目录",
+    "url_list_placeholder": "输入 B 站视频/合集链接或 BV 号…",
+    "url_list_add": "添加",
+    "url_list_empty": "尚未添加播放列表链接",
+    "url_list_exists": "该链接已在列表中"
   },
   "tags": {
     "keyboard_hook": "键盘钩子",

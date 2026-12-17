@@ -126,7 +126,11 @@
     "dir_placeholder": "Click button to select directory",
     "hotkey_placeholder": "Press key combo...",
     "no_configs": "This plugin has no config items",
-    "select_dir": "Select Dir"
+    "select_dir": "Select Dir",
+    "url_list_placeholder": "Paste Bilibili video/playlist URL or BV ID...",
+    "url_list_add": "Add",
+    "url_list_empty": "No playlist URLs added yet",
+    "url_list_exists": "URL already exists in the list"
   },
   "tags": {
     "keyboard_hook": "Keyboard",
