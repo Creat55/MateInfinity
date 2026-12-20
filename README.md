@@ -38,7 +38,7 @@ Mate∞ 从底层架构到构建体系均为 Windows 桌面常驻场景深度打
 1. **三 Crate 极简拆分 & 进程级资源隔离**
    - **`core/`（`mateinfinity_core`）**：共享配置持久化、统一 Rust `i18n`、开机自启、免 UAC 任务计划程序、命名管道 IPC 协议与原生对话框。
    - **`app/`（`MateInfinity.exe`，常驻监控，仅 1.10 MB）**：**零 GPUI、零 WebView 依赖**，仅依赖 7 个基础 crate，常驻进程体积极致精简、增量 Release 编译仅需约 4 秒。
-   - **`settings-ui/`（`MateInfinitySettings.exe`，独立设置中心）**：基于社区版 **GPUI-CE** 构建，仅在用户打开设置时按需拉起，**关闭窗口即进程彻底退出，100% 归还系统内存与 GPU 显存**。
+   - **`settings-ui/`（`MateInfinitySettings.exe`，独立设置中心）**：基于官方 **GPUI** 构建，仅在用户打开设置时按需拉起，**关闭窗口即进程彻底退出，100% 归还系统内存与 GPU 显存**。
 2. **原生 Win32 任务栏子窗口嵌入（Win11 开始按钮左侧）**
    - 直接以 Win32 子窗口挂载至 `Shell_TrayWnd`，彻底消灭独立悬浮窗常见的闪烁、全屏遮挡与 Z-Index 错乱问题。
    - 自动探测任务栏可用空白区：Windows 11 居中任务栏下精准贴靠在 **Windows 开始按钮左侧**（`icons` 模式），传统/左对齐任务栏下自动贴靠托盘左侧（`tray` 模式），由 WinEvent 实时响应分辨率、DPI、多显示器与任务栏布局变化。
@@ -171,7 +171,7 @@ v1.0.2 便携发行包默认内置 **6 款经过深度打磨的稳定插件**（
 ### 环境要求
 
 - Windows 10 / 11（x64）
-- Rust 稳定版工具链（支持 `edition 2024`）—— **零 Node.js、零 npm、零 WebView2**
+- Rust 1.100.0+ 稳定版工具链（官方 GPUI 0.3.0 要求，支持 `edition 2024`）—— **零 Node.js、零 npm、零 WebView2**
 
 ### 克隆仓库
 
@@ -208,7 +208,7 @@ git submodule update --init --recursive
 ```text
 core/                 mateinfinity_core：共享配置、统一 Rust i18n、自启动、免 UAC 任务计划、IPC 协议、原生对话框
 app/                  MateInfinity.exe：零 GPUI 常驻任务栏监控宿主（Win32 子窗口、软件光栅 D2D、托盘、插件宿主）
-settings-ui/          MateInfinitySettings.exe：按需启动的 GPUI-CE 独立设置中心进程
+settings-ui/          MateInfinitySettings.exe：按需启动的 GPUI 独立设置中心进程
 xtask/                纯 Rust 构建与打包工具（插件编译/同步/SHA-256 校验与安装版/便携版打包）
 installer/            Inno Setup 6 双语安装包脚本（`MateInfinity.iss` + 简体中文语言包）
 monitor_plugin_abi/   宿主与插件共用的向后兼容 C ABI（v1 / v2 / v3）
@@ -223,6 +223,6 @@ docs/                 设计文档、架构演进记录与展示截图
 
 - **受控诊断日志**：设置环境变量 `MATEINFINITY_TRACE=1` 后启动，日志将写入同目录 `monitor-trace.log`（超过 2 MiB 自动轮换，可通过 `MATEINFINITY_TRACE_FILE` 自定义路径）；默认关闭，零磁盘日志开销。
 - **开源致谢**：
-  - [GPUI-CE](https://crates.io/crates/gpui-ce)：高性能 Rust 原生桌面 UI 框架
+  - [GPUI](https://gpui.rs/)：高性能 Rust 原生桌面 UI 框架
   - [PawnIO](https://pawnio.eu/)：官方签名内核硬件传感器模块（LGPL-2.1-or-later，存放于 `resources/pawnio/` 动态加载）
   - [Symphonia](https://github.com/pdeljanov/Symphonia)（MPL-2.0）、[cpal](https://github.com/RustAudio/cpal)、[rustfft](https://github.com/ejmahler/RustFFT)、[windows-rs](https://github.com/microsoft/windows-rs)

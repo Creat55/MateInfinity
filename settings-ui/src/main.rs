@@ -1,7 +1,7 @@
 // =====================================================================
 //  app/src/ui/mod.rs
 //  ---------------------------------------------------------------------
-//  按需启动、关闭即彻底释放资源的 GPUI-CE 0.3.0 设置窗口子进程（`--settings`）：
+//  按需启动、关闭即彻底释放资源的官方 GPUI 0.3.0 设置窗口子进程（`--settings`）：
 //    - 平时仅常驻超轻量 Win32/D2D 任务栏监控进程，完全不加载 GPUI / D3D11 / 字体图集；
 //    - 用户点击「打开设置」时拉起 `MateInfinity.exe --settings`，窗口采用
 //      `QuitMode::LastWindowClosed`；
@@ -17,6 +17,7 @@ mod display;
 mod icons;
 mod metrics;
 mod plugins;
+mod text_input;
 mod theme;
 mod widgets;
 
@@ -26,9 +27,8 @@ use std::time::Duration;
 
 use gpui::{
     div, prelude::*, px, size, App, AsyncApp, Bounds, Context, FontWeight, KeyDownEvent, QuitMode,
-    Render, Task, TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions,
+    Render, Task, TitlebarOptions, Window, WindowBounds, WindowOptions,
 };
-use gpui_ce_elements::editable_text::actions::{default_bindings, DEFAULT_INPUT_CONTEXT};
 use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE};
 use windows::Win32::System::Threading::{
     CreateEventW, CreateMutexW, WaitForMultipleObjects, INFINITE,
@@ -485,57 +485,58 @@ pub fn run_settings_subprocess() {
 
     let client = SettingsClient::new();
 
-    // 3. 运行 GPUI-CE 窗口循环，关闭窗口即自然退出并释放全部资源
+    // 3. 运行官方 GPUI 窗口循环，关闭窗口即自然退出并释放全部资源
     gpui_platform::application()
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx: &mut App| {
-            cx.bind_keys(default_bindings().as_keybindings(Some(DEFAULT_INPUT_CONTEXT)));
-
             let bounds = Bounds::centered(None, size(px(980.), px(680.)), cx);
-            let options = WindowOptions::default()
-                .window_bounds(WindowBounds::Windowed(bounds))
-                .window_min_size(size(px(780.), px(540.)))
-                .titlebar(Some(TitlebarOptions {
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_min_size: Some(size(px(780.), px(540.))),
+                titlebar: Some(TitlebarOptions {
                     title: Some("Mate∞".into()),
                     ..Default::default()
-                }));
-
-            let Ok(win_handle): Result<WindowHandle<SettingsApp>, _> =
-                cx.open_window(options, |_window, cx| {
-                    cx.new(|cx| SettingsApp::new(client.clone(), cx))
-                })
-            else {
-                cx.quit();
-                return;
+                }),
+                ..Default::default()
             };
+
+            let opening = cx.open_window(options, move |_window, cx| {
+                cx.new(|cx| SettingsApp::new(client.clone(), cx))
+            });
             cx.activate(true);
 
             let rx = Arc::new(Mutex::new(rx));
-            cx.spawn(async move |cx: &mut AsyncApp| loop {
-                let rx_bg = rx.clone();
-                let sig = cx
-                    .background_spawn(async move { rx_bg.lock().ok().and_then(|r| r.recv().ok()) })
-                    .await;
-                match sig {
-                    Some(SubprocessSignal::Focus) => {
-                        cx.update(|cx| {
-                            let _ = win_handle.update(cx, |view, window, cx| {
-                                view.refresh_all_localized(cx);
-                                window.activate();
+            cx.spawn(async move |cx: &mut AsyncApp| {
+                let Ok(win_handle) = opening.await else {
+                    cx.update(|cx| cx.quit());
+                    return;
+                };
+                loop {
+                    let rx_bg = rx.clone();
+                    let sig = cx
+                        .background_spawn(async move { rx_bg.lock().ok().and_then(|r| r.recv().ok()) })
+                        .await;
+                    match sig {
+                        Some(SubprocessSignal::Focus) => {
+                            cx.update(|cx| {
+                                let _ = win_handle.update(cx, |view, window, cx| {
+                                    view.refresh_all_localized(cx);
+                                    window.activate_window();
+                                });
+                                cx.activate(true);
                             });
-                            cx.activate(true);
-                        });
-                    }
-                    Some(SubprocessSignal::RefreshErrors) => {
-                        cx.update(|cx| {
-                            let _ = win_handle.update(cx, |view, _, cx| {
-                                view.sync_plugin_errors(cx);
+                        }
+                        Some(SubprocessSignal::RefreshErrors) => {
+                            cx.update(|cx| {
+                                let _ = win_handle.update(cx, |view, _, cx| {
+                                    view.sync_plugin_errors(cx);
+                                });
                             });
-                        });
-                    }
-                    Some(SubprocessSignal::Close) | None => {
-                        cx.update(|cx| cx.quit());
-                        break;
+                        }
+                        Some(SubprocessSignal::Close) | None => {
+                            cx.update(|cx| cx.quit());
+                            break;
+                        }
                     }
                 }
             })

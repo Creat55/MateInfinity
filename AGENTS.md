@@ -2,10 +2,10 @@
 
 ## 项目定位
 
-MateX（产品名 MateInfinity / 品牌名 Mate∞）：纯 Rust + GPUI（社区版 `gpui-ce`）的 Windows 桌面任务栏监控工具，采用三 crate 轻量化拆分：
+MateX（产品名 MateInfinity / 品牌名 Mate∞）：纯 Rust + 官方 GPUI 0.3.0 的 Windows 桌面任务栏监控工具，采用三 crate 轻量化拆分：
 - `core/`（`mateinfinity_core`）：共享基础层（配置持久化、统一 Rust i18n、自启动、免 UAC 管理员任务计划、IPC 类型、原生对话框）。
 - `app/`（`MateInfinity.exe`）：零 GPUI 依赖的常驻任务栏监控进程（Win32 任务栏子窗口、纯软件光栅 D2D 渲染、原生系统托盘、插件宿主、IPC 服务端）。
-- `settings-ui/`（`MateInfinitySettings.exe`）：按需启动、关闭即彻底释放的 GPUI-CE 设置界面独立进程。
+- `settings-ui/`（`MateInfinitySettings.exe`）：按需启动、关闭即彻底释放的 GPUI 设置界面独立进程。
 - `monitor_plugin_abi` 是宿主与插件共用的 ABI crate，插件以 DLL 形式在运行时加载。
 
 ## 构建与验证

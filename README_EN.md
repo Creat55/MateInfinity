@@ -38,7 +38,7 @@ Engineered from the ground up in pure Rust for always-on Windows desktop residen
 1. **Three-Crate Lightweight Split & Process-Level Resource Isolation**
    - **`core/` (`mateinfinity_core`)**: Shared config persistence, unified Rust `i18n`, startup registration, UAC-free Task Scheduler elevation, Named Pipe IPC protocol, and native Windows dialogs.
    - **`app/` (`MateInfinity.exe`, resident monitor — 1.10 MB)**: **Zero GPUI and zero WebView dependencies** (only 7 direct crates), ultra-compact footprint and ~4s incremental release rebuilds.
-   - **`settings-ui/` (`MateInfinitySettings.exe`, on-demand Settings UI)**: Powered by **GPUI-CE** as a separate process — spawned on demand when opening Settings and **exits cleanly on close, reclaiming 100% of RAM and VRAM**.
+   - **`settings-ui/` (`MateInfinitySettings.exe`, on-demand Settings UI)**: Powered by official **GPUI** as a separate process — spawned on demand when opening Settings and **exits cleanly on close, reclaiming 100% of RAM and VRAM**.
 2. **Native Win32 Taskbar Child Window (Docked Left of the Win11 Start Button)**
    - Embeds directly inside `Shell_TrayWnd` as a native Win32 child window — eliminating floating-overlay flicker, full-screen overlap bugs, and Z-order fights.
    - Automatically detects free taskbar real estate: docks **directly to the left of the centered Windows 11 Start button** (`icons` mode) or left of the system tray on classic/left-aligned taskbars (`tray` mode), dynamically tracking DPI, monitor, and taskbar changes via WinEvent hooks.
@@ -170,7 +170,7 @@ The v1.0.2 portable release includes **6 battle-tested production plugins** (two
 ### Prerequisites
 
 - Windows 10 / 11 (x64)
-- Stable Rust toolchain (with Rust `edition 2024` support) — **Zero Node.js, zero npm, zero WebView2**
+- Rust 1.100.0+ stable toolchain (required by official GPUI 0.3.0, with Rust `edition 2024` support) — **Zero Node.js, zero npm, zero WebView2**
 
 ### Clone Repository
 
@@ -207,7 +207,7 @@ git submodule update --init --recursive
 ```text
 core/                 mateinfinity_core: shared config, unified Rust i18n, autostart, UAC-free task scheduler, IPC, native dialogs
 app/                  MateInfinity.exe: GPUI-free resident taskbar monitor host (Win32 child window, software D2D, tray, plugin host)
-settings-ui/          MateInfinitySettings.exe: on-demand GPUI-CE settings UI process
+settings-ui/          MateInfinitySettings.exe: on-demand GPUI settings UI process
 xtask/                Pure-Rust build, plugin sync/verify, and installer/portable release packager
 installer/            Bilingual Inno Setup 6 installer script (`MateInfinity.iss` + Simplified Chinese)
 monitor_plugin_abi/   Backward-compatible C ABI shared by host and plugins (v1 / v2 / v3)
@@ -222,6 +222,6 @@ docs/                 Architecture docs, troubleshooting notes, and preview scre
 
 - **Diagnostic Tracing**: Set `MATEINFINITY_TRACE=1` before launching to log to `monitor-trace.log` next to the executable (2 MiB auto-rotation, override path via `MATEINFINITY_TRACE_FILE`); completely off by default with zero disk logging I/O.
 - **Acknowledgments**:
-  - [GPUI-CE](https://crates.io/crates/gpui-ce) — High-performance native Rust UI framework
+  - [GPUI](https://gpui.rs/) — High-performance native Rust UI framework
   - [PawnIO](https://pawnio.eu/) — Official signed kernel hardware sensor modules (LGPL-2.1-or-later, dynamically loaded from `resources/pawnio/`)
   - [Symphonia](https://github.com/pdeljanov/Symphonia) (MPL-2.0), [cpal](https://github.com/RustAudio/cpal), [rustfft](https://github.com/ejmahler/RustFFT), [windows-rs](https://github.com/microsoft/windows-rs)

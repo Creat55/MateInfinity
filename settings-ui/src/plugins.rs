@@ -22,12 +22,12 @@ use gpui::{
     div, prelude::*, px, Context, Entity, FontWeight, IntoElement, KeyDownEvent, SharedString,
     Subscription,
 };
-use gpui_ce_elements::editable_text::{EditableTextState, StringStorage, TextChanged};
 
 use mateinfinity_core::ipc_types::{SafeConfigItem, SafePluginInfo, SettingsClient};
 use mateinfinity_core::t;
 
 use crate::icons::{self, svg_icon};
+use crate::text_input::{EditableTextState, TextChanged};
 use crate::theme::Palette;
 use crate::widgets::{
     card, dirty_dot, pill_tag, primary_button, secondary_button, small_icon_button,
@@ -167,7 +167,7 @@ impl PluginsPage {
         for (key, initial) in to_create {
             let init_val = initial.clone();
             let entity = cx.new(move |cx| {
-                let mut st = EditableTextState::new(StringStorage::default(), cx);
+                let mut st = EditableTextState::new(cx);
                 st.emplace(&init_val, cx);
                 st
             });
@@ -182,7 +182,7 @@ impl PluginsPage {
         }
 
         for key in to_create_url {
-            let entity = cx.new(move |cx| EditableTextState::new(StringStorage::default(), cx));
+            let entity = cx.new(EditableTextState::new);
             let sub = cx.subscribe(&entity, move |_, _, _: &TextChanged, cx| {
                 cx.notify();
             });
@@ -652,6 +652,7 @@ pub fn render_plugins_page(
                                     ent,
                                     item.default_value.clone(),
                                     p,
+                                    cx,
                                 ))
                         } else {
                             div().w(px(280.))
@@ -702,6 +703,7 @@ pub fn render_plugins_page(
                                     ent,
                                     item.default_value.clone(),
                                     p,
+                                    cx,
                                 ))
                             } else {
                                 div().w(px(140.))
@@ -1039,6 +1041,7 @@ pub fn render_plugins_page(
                                     ent,
                                     t!("plugins.url_list_placeholder"),
                                     p,
+                                    cx,
                                 )))
                                 .child(
                                     primary_button(

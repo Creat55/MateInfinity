@@ -36,7 +36,7 @@ const MPL_COMPONENTS: &[(&str, &str, &str)] = &[
 ];
 
 const PERMISSIVE_COMPONENTS: &[&str] = &[
-    "GPUI-CE",
+    "GPUI",
     "serde",
     "serde_json",
     "indexmap",

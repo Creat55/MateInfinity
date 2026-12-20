@@ -1,6 +1,6 @@
 // settings-ui/build.rs — 同步多语言目录到 <target>/<profile>/resources/lang
 // 并嵌入 MateInfinitySettings 图标与版本信息
-// （Windows 清单已由 gpui-ce 的 windows-manifest 特性嵌入）
+// （Windows 清单已由官方 gpui 的 windows-manifest 特性嵌入）
 
 use std::{
     env, fs,

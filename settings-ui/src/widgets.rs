@@ -1,18 +1,18 @@
 // =====================================================================
 //  app/src/ui/widgets.rs
 //  ---------------------------------------------------------------------
-//  基于 GPUI-CE 0.3.0 的轻量级通用桌面控件原语：
+//  基于官方 GPUI 0.3.0 的轻量级通用桌面控件原语：
 //  卡片、按钮、标签、复选框、开关、分段单选、数值步进器、输入框、下拉选择器。
 // =====================================================================
 
 use gpui::{
-    div, prelude::*, px, rgb, rgb_to_hsla, Div, ElementId, Entity, FontWeight, Rgba, SharedString,
+    div, prelude::*, px, rgb, App, Div, ElementId, Entity, FontWeight, Rgba, SharedString,
     Stateful,
 };
-use gpui_ce_elements::editable_text::{text_input, EditableTextState};
 
 use crate::icons::{self, svg_icon};
 use crate::theme::Palette;
+use crate::text_input::{text_input, EditableTextState};
 
 /// 通用卡片容器。
 pub fn card(p: &Palette) -> Div {
@@ -231,31 +231,29 @@ pub fn checkbox_row(
         .child(text_col)
 }
 
-/// 单行文本输入框（封装 `gpui_ce_elements::editable_text::text_input`，原生支持 IME/中文/剪贴板/选区）。
+/// 单行文本输入框（封装 `text_input` 模块，原生支持 IME/中文/剪贴板/选区）。
 pub fn styled_text_input(
     id: impl Into<ElementId>,
     state: &Entity<EditableTextState>,
     placeholder: impl Into<SharedString>,
     p: &Palette,
+    cx: &App,
 ) -> impl IntoElement {
-    text_input(id)
-        .state(state.downgrade())
-        .placeholder(placeholder.into())
-        .placeholder_color(p.text_subtle)
-        .caret_color(rgb_to_hsla(p.text))
-        .caret_blink_interval_500ms()
+    let placeholder_color: gpui::Hsla = p.text_subtle.into();
+    div()
         .w_full()
         .min_h(px(28.))
         .max_h(px(28.))
-        .whitespace_nowrap()
+        .flex()
+        .items_center()
         .px_2()
-        .py(px(4.))
         .rounded(px(6.))
         .border_1()
         .border_color(p.border_strong)
         .bg(p.input_bg)
         .text_sm()
         .text_color(p.text)
+        .child(text_input(id, state, placeholder, placeholder_color, cx))
 }
 
 /// 未保存提示小黄点。
