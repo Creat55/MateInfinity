@@ -1,6 +1,6 @@
 [package]
 name = "mateinfinity_settings"
-version = "1.0.2"
+version = "1.0.3"
 description = "Mate∞（MateInfinity）设置界面"
 authors = ["Creat.wu"]
 edition = "2021"

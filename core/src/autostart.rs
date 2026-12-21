@@ -19,6 +19,32 @@ use crate::error::AppError;
 
 const RUN_SUBKEY: windows::core::PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
 const VALUE_NAME: windows::core::PCWSTR = w!("MateInfinity");
+/// 旧版 Tauri 的自动启动插件按产品名写入的遗留值名。
+const LEGACY_VALUE_NAME: windows::core::PCWSTR = w!("Mate∞");
+const STARTUP_APPROVED_RUN_SUBKEY: windows::core::PCWSTR =
+    w!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run");
+
+/// 清理旧版 Tauri 安装遗留的 `Mate∞` 开机自启项。
+///
+/// 旧值与新值 `MateInfinity` 同时存在时，登录会先后启动两个 MateInfinity.exe：
+/// 后一个进程走单实例逻辑并发出“打开设置”信号，于是每次开机都弹出设置窗口。
+/// 新版本的运行路径只保留 `MateInfinity` 一项，返回是否删除了遗留值。
+pub fn cleanup_legacy_autostart() -> bool {
+    let mut removed = false;
+    unsafe {
+        for subkey in [RUN_SUBKEY, STARTUP_APPROVED_RUN_SUBKEY] {
+            let mut hkey = HKEY::default();
+            if RegOpenKeyExW(HKEY_CURRENT_USER, subkey, 0, KEY_SET_VALUE, &mut hkey) == ERROR_SUCCESS
+            {
+                if RegDeleteValueW(hkey, LEGACY_VALUE_NAME) == ERROR_SUCCESS {
+                    removed = true;
+                }
+                let _ = RegCloseKey(hkey);
+            }
+        }
+    }
+    removed
+}
 
 /// 查询当前用户是否已配置开机自启。
 pub fn is_enabled() -> Result<bool, AppError> {
@@ -54,6 +80,8 @@ pub fn is_enabled() -> Result<bool, AppError> {
 
 /// 开启或关闭开机自启（传入常驻主程序 `MateInfinity.exe` 路径）。
 pub fn set_enabled_for_exe(enabled: bool, monitor_exe: &Path) -> Result<(), AppError> {
+    // 顺带清除旧版遗留的 `Mate∞` 重复自启项，避免它与新值并存导致登录时弹设置窗口。
+    cleanup_legacy_autostart();
     unsafe {
         let mut hkey = HKEY::default();
         let status = RegOpenKeyExW(HKEY_CURRENT_USER, RUN_SUBKEY, 0, KEY_SET_VALUE, &mut hkey);

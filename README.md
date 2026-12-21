@@ -10,7 +10,7 @@
 
 [![Release](https://img.shields.io/github/v/release/Creat55/MateInfinity?style=flat-square&color=18a058)](https://github.com/Creat55/MateInfinity/releases)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-0078D6?style=flat-square&logo=windows)](https://github.com/Creat55/MateInfinity/releases)
-[![Rust](https://img.shields.io/badge/100%25%20Pure-Rust%20%2B%20GPUI--CE-DEA584?style=flat-square&logo=rust)](https://www.rust-lang.org/)
+[![Rust](https://img.shields.io/badge/100%25%20Pure-Rust%20%2B%20GPUI-DEA584?style=flat-square&logo=rust)](https://www.rust-lang.org/)
 [![Memory](https://img.shields.io/badge/Idle%20Memory-~4.6%20MB-63e2b7?style=flat-square)](#极客级性能与资源占用)
 
 **简体中文** | [English](README_EN.md)
@@ -88,9 +88,11 @@ Mate∞ 的所有监控与效率能力均由独立编译为动态链接库（`.d
 
 ---
 
-## 内置插件与各插件亮点（v1.0.2 发行版）
+## 内置插件与各插件亮点（v1.0.3 发行版）
 
-v1.0.2 便携发行包默认内置 **6 款经过深度打磨的稳定插件**（源码仓另保留 `email_monitor_plugin` 与 `smzdm_plugin` 两个实验性插件，可按需通过 `--all` 编译）：
+v1.0.3 便携发行包默认内置 **6 款经过深度打磨的稳定插件**（源码仓另保留 `email_monitor_plugin` 与 `smzdm_plugin` 两个实验性插件，可按需通过 `--all` 编译）：
+
+> v1.0.3 更新：设置界面迁回官方 GPUI 0.3.0（需 Rust 1.100+）；修复旧版遗留 `Mate∞` 自启项导致每次开机弹出设置窗口。
 
 | 插件 | 默认状态 | 一句话定位 |
 | --- | :---: | --- |
@@ -145,8 +147,8 @@ v1.0.2 便携发行包默认内置 **6 款经过深度打磨的稳定插件**（
 ### 1. 下载即用（安装版 / 绿色便携版）
 
 1. 前往 [Releases](https://github.com/Creat55/MateInfinity/releases) 下载：
-   - **安装版（推荐）**：`MateInfinity-v1.0.2-windows-x64-setup.exe`（中英双语高 DPI 向导，默认当前用户免 UAC 安装，自动配置开始菜单快捷方式与可选开机自启，卸载时自动清理自启与计划任务）
-   - **绿色便携版**：`MateInfinity-v1.0.2-windows-x64.zip`（解压至任意目录，保持 `MateInfinity.exe`、`MateInfinitySettings.exe` 与 `resources/` 同级）
+   - **安装版（推荐）**：`MateInfinity-v1.0.3-windows-x64-setup.exe`（中英双语高 DPI 向导，默认当前用户免 UAC 安装，自动配置开始菜单快捷方式与可选开机自启，卸载时自动清理自启与计划任务）
+   - **绿色便携版**：`MateInfinity-v1.0.3-windows-x64.zip`（解压至任意目录，保持 `MateInfinity.exe`、`MateInfinitySettings.exe` 与 `resources/` 同级）
 2. 启动 **`MateInfinity.exe`**，任务栏开始按钮左侧即刻出现监控条，系统托盘同步常驻图标。
 
 ### 2. 开启 CPU 温度显示（可选）
@@ -189,7 +191,7 @@ git submodule update --init --recursive
 
 | 场景 | 指令 | 说明 |
 | --- | --- | --- |
-| **一键构建并打包发行版（安装版 + 便携版）** | `cargo xtask package` | 构建 6 款发行插件 + `MateInfinity.exe` + `MateInfinitySettings.exe`，输出 `dist/MateInfinity-v1.0.2-windows-x64-setup.exe`（需 Inno Setup 6）与 `.zip` 及 SHA-256（加 `--skip-installer` 可仅打 ZIP） |
+| **一键构建并打包发行版（安装版 + 便携版）** | `cargo xtask package` | 构建 6 款发行插件 + `MateInfinity.exe` + `MateInfinitySettings.exe`，输出 `dist/MateInfinity-v1.0.3-windows-x64-setup.exe`（需 Inno Setup 6）与 `.zip` 及 SHA-256（加 `--skip-installer` 可仅打 ZIP） |
 | **全工作区编译检查** | `cargo check --workspace` | 快速验证 `core` / `app` / `settings-ui` / `xtask` 与全部插件 |
 | **全工作区单元测试** | `cargo test --workspace` | 运行全部核心逻辑与插件单元测试 |
 | **构建并同步插件（Release）** | `cargo xtask plugins build release` | 编译默认 6 款发行插件，写入并校验 `app/resources/plugins.json`（同步至 `target/release/resources/`） |

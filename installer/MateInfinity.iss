@@ -6,15 +6,15 @@
 ;    dist/MateInfinity-v{version}-windows-x64-setup.exe
 ;
 ;  由 xtask 传入的预处理器宏：
-;    /DAppVersion=1.0.2
-;    /DStageDir=H:\work\MateX\dist\MateInfinity-v1.0.2-windows-x64
+;    /DAppVersion=1.0.3
+;    /DStageDir=H:\work\MateX\dist\MateInfinity-v1.0.3-windows-x64
 ;    /DOutputDir=H:\work\MateX\dist
-;    /DOutputBaseFilename=MateInfinity-v1.0.2-windows-x64-setup
+;    /DOutputBaseFilename=MateInfinity-v1.0.3-windows-x64-setup
 ;    /DIconPath=H:\work\MateX\app\icons\icon.ico
 ; =====================================================================
 
 #ifndef AppVersion
-  #define AppVersion "1.0.2"
+  #define AppVersion "1.0.3"
 #endif
 #ifndef StageDir
   #define StageDir "..\dist\MateInfinity-v" + AppVersion + "-windows-x64"
@@ -114,6 +114,10 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: deskto
 [Registry]
 ; 与 core/src/autostart.rs 保持完全一致的开机自启注册表项，卸载时自动清理
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "MateInfinity"; ValueData: """{app}\{#AppExeName}"""; Flags: uninsdeletevalue; Tasks: autostart
+; 清理旧版 Tauri 安装遗留的 `Mate∞` 同名自启项（与 MateInfinity 并存会重复拉起监控，
+; 触发单实例的“打开设置”信号，导致每次登录弹出设置窗口）
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "Mate∞"; Flags: deletevalue
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"; ValueType: none; ValueName: "Mate∞"; Flags: deletevalue
 
 [Run]
 Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent

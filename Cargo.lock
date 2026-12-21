@@ -2937,7 +2937,7 @@ checksum = "fc04a4c58212d57930a24bf47d3fa87485264a3a054e9c10e042eb373573ad3c"
 
 [[package]]
 name = "mateinfinity"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "embed-resource",
  "indexmap",
@@ -2951,7 +2951,7 @@ dependencies = [
 
 [[package]]
 name = "mateinfinity_core"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "indexmap",
  "serde",
@@ -2963,7 +2963,7 @@ dependencies = [
 
 [[package]]
 name = "mateinfinity_settings"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "embed-resource",
  "gpui",
@@ -6747,7 +6747,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "serde",
  "serde_json",

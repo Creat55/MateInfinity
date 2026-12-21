@@ -10,7 +10,7 @@ Zero Node.js · Zero WebView · Native Win11 Start-Left Docking · Hot-Pluggable
 
 [![Release](https://img.shields.io/github/v/release/Creat55/MateInfinity?style=flat-square&color=18a058)](https://github.com/Creat55/MateInfinity/releases)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-0078D6?style=flat-square&logo=windows)](https://github.com/Creat55/MateInfinity/releases)
-[![Rust](https://img.shields.io/badge/100%25%20Pure-Rust%20%2B%20GPUI--CE-DEA584?style=flat-square&logo=rust)](https://www.rust-lang.org/)
+[![Rust](https://img.shields.io/badge/100%25%20Pure-Rust%20%2B%20GPUI-DEA584?style=flat-square&logo=rust)](https://www.rust-lang.org/)
 [![Memory](https://img.shields.io/badge/Idle%20Memory-~4.6%20MB-63e2b7?style=flat-square)](#performance--resource-footprint)
 
 [简体中文](README.md) | **English**
@@ -88,9 +88,11 @@ Every monitoring and productivity feature lives in an independently compiled `cd
 
 ---
 
-## Built-In Plugins & Highlights (v1.0.2 Release)
+## Built-In Plugins & Highlights (v1.0.3 Release)
 
-The v1.0.2 portable release includes **6 battle-tested production plugins** (two experimental plugins, `email_monitor_plugin` and `smzdm_plugin`, remain in source and can be opted in with `--all`):
+The v1.0.3 portable release includes **6 battle-tested production plugins** (two experimental plugins, `email_monitor_plugin` and `smzdm_plugin`, remain in source and can be opted in with `--all`):
+
+> v1.0.3 update: settings UI migrated back to official GPUI 0.3.0 (requires Rust 1.100+); fixed a legacy `Mate∞` autostart entry that opened the settings window at every logon.
 
 | Plugin | Default | Summary |
 | --- | :---: | --- |
@@ -144,8 +146,8 @@ The v1.0.2 portable release includes **6 battle-tested production plugins** (two
 ### 1. Download & Run (Installer / Portable)
 
 1. Download from [Releases](https://github.com/Creat55/MateInfinity/releases):
-   - **Windows Installer (Recommended)**: `MateInfinity-v1.0.2-windows-x64-setup.exe` (bilingual high-DPI wizard, UAC-free per-user default with Start Menu shortcuts, optional autostart, and clean uninstaller)
-   - **Portable ZIP**: `MateInfinity-v1.0.2-windows-x64.zip` (extract anywhere keeping `MateInfinity.exe`, `MateInfinitySettings.exe`, and `resources/` together)
+- **Windows Installer (Recommended)**: `MateInfinity-v1.0.3-windows-x64-setup.exe` (bilingual high-DPI wizard, UAC-free per-user default with Start Menu shortcuts, optional autostart, and clean uninstaller)
+- **Portable ZIP**: `MateInfinity-v1.0.3-windows-x64.zip` (extract anywhere keeping `MateInfinity.exe`, `MateInfinitySettings.exe`, and `resources/` together)
 2. Launch **`MateInfinity.exe`**. The monitor bar appears immediately to the left of your Windows 11 Start button, along with a system tray icon.
 
 ### 2. Enable CPU Temperature (Optional)
@@ -188,7 +190,7 @@ git submodule update --init --recursive
 
 | Task | Command | Notes |
 | --- | --- | --- |
-| **One-command release (Setup + ZIP)** | `cargo xtask package` | Builds all 6 release plugins + `MateInfinity.exe` + `MateInfinitySettings.exe` → `dist/MateInfinity-v1.0.2-windows-x64-setup.exe` (via Inno Setup 6) & `.zip` + SHA-256 (`--skip-installer` for ZIP only) |
+| **One-command release (Setup + ZIP)** | `cargo xtask package` | Builds all 6 release plugins + `MateInfinity.exe` + `MateInfinitySettings.exe` → `dist/MateInfinity-v1.0.3-windows-x64-setup.exe` (via Inno Setup 6) & `.zip` + SHA-256 (`--skip-installer` for ZIP only) |
 | **Workspace type-check** | `cargo check --workspace` | Checks `core`, `app`, `settings-ui`, `xtask`, and all plugins |
 | **Workspace unit tests** | `cargo test --workspace` | Runs all host and plugin unit tests |
 | **Build & sync plugins (Release)** | `cargo xtask plugins build release` | Builds the 6 default release plugins and updates/verifies `app/resources/plugins.json` & `target/release/resources/` |

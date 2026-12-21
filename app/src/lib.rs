@@ -144,6 +144,11 @@ fn spawn_startup_memory_trim() {
 pub fn run() {
     let args: Vec<String> = std::env::args().skip(1).collect();
 
+    // 旧版 Tauri 遗留的 `Mate∞` 自启项会与本版本 `MateInfinity` 项同时拉起两个
+    // 监控进程，后一个进程触发单实例“打开设置”信号，导致每次开机弹出设置窗口。
+    // 启动时顺手清掉旧值，只保留 `MateInfinity` 一项（详见 core::autostart）。
+    mateinfinity_core::autostart::cleanup_legacy_autostart();
+
     // 1. 一次性 UAC 助手模式（启用/关闭免 UAC 管理员启动计划任务）
     if args.iter().any(|a| a == "--enable-admin-launch") {
         if let Err(e) = admin_launch::run_elevated_enable_helper() {
